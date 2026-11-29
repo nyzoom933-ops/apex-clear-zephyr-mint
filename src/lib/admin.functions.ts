@@ -6,7 +6,7 @@ import type { Sql } from "@/lib/db";
 import { isWorkspacePreview } from "@/lib/env.server";
 import type { MailFile, MailStep } from "@/lib/mail.server";
 import type { LeadCopy, ApplicationCopy } from "@/lib/email-templates";
-import { normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors, EMAIL_COLOR_FIELDS } from "@/lib/email-templates";
+import { normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors, EMAIL_COLOR_FIELDS, type EmailColors } from "@/lib/email-templates";
 import { dollarInputError, formatBonus, matchTier, parseDollarAmount, PROMO_MINIMUM, promoMonths, type PromoOffer, type PromoTier } from "@/lib/promo";
 import { cdarsAmountError, cdarsRatesReady, CDARS_TERMS, normalizeCdarsRates, type CdarsRate } from "@/lib/cdars";
 import { resolveInvoiceBilling, type InvoiceBilling } from "@/lib/invoice-billing";
@@ -1212,7 +1212,7 @@ export const getEmailStyles = createServerFn({ method: "GET" }).handler(async ()
 });
 
 export const saveEmailStyles = createServerFn({ method: "POST" })
-  .validator((input: { advisor?: string; transactional?: string; font?: string; buttonText?: string; headerText?: string; colors?: Partial<Record<"header" | "button" | "heading" | "accent" | "paper" | "card" | "text" | "border" | "muted", string>> }) => ({
+  .validator((input: { advisor?: string; transactional?: string; font?: string; buttonText?: string; headerText?: string; colors?: Partial<EmailColors> }) => ({
     advisor: normalizeEmailStyle(input.advisor),
     transactional: normalizeEmailStyle(input.transactional),
     font: normalizeEmailFont(input.font),

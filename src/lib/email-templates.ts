@@ -347,6 +347,7 @@ function emailFontStack(value: string | null | undefined) {
 
 export const EMAIL_COLOR_FIELDS = [
   { id: "header", label: "Header" },
+  { id: "cardHeader", label: "Card headers" },
   { id: "button", label: "Buttons" },
   { id: "heading", label: "Headings and footer" },
   { id: "accent", label: "Labels" },
@@ -362,6 +363,7 @@ export type EmailColors = Record<EmailColorKey, string>;
 
 export const DEFAULT_EMAIL_COLORS: EmailColors = {
   header: "#006fcf",
+  cardHeader: "#006fcf",
   button: "#006fcf",
   heading: "#12315c",
   accent: "#1d8ece",
@@ -374,9 +376,9 @@ export const DEFAULT_EMAIL_COLORS: EmailColors = {
 
 const STYLE_PALETTES: Record<EmailStyle, EmailColors> = {
   classic: { ...DEFAULT_EMAIL_COLORS },
-  letterhead: { ...DEFAULT_EMAIL_COLORS, header: "#ffffff", button: "#1a1a1a", accent: "#5c5c5c", text: "#1a1a1a", muted: "#5c5c5c" },
-  ledger: { ...DEFAULT_EMAIL_COLORS, header: "#2a2a2a", button: "#2a2a2a", heading: "#1f1f1f", accent: "#4a4a4a", paper: "#f3f3f3", card: "#f7f7f7", border: "#d0d0d0" },
-  counsel: { ...DEFAULT_EMAIL_COLORS, header: "#0e2744", button: "#0e2744", heading: "#0e2744", accent: "#0e2744", paper: "#f6f3ec", card: "#fbf8f2", border: "#ddd6c8" },
+  letterhead: { ...DEFAULT_EMAIL_COLORS, header: "#ffffff", cardHeader: "#1a1a1a", button: "#1a1a1a", accent: "#5c5c5c", text: "#1a1a1a", muted: "#5c5c5c" },
+  ledger: { ...DEFAULT_EMAIL_COLORS, header: "#2a2a2a", cardHeader: "#2a2a2a", button: "#2a2a2a", heading: "#1f1f1f", accent: "#4a4a4a", paper: "#f3f3f3", card: "#f7f7f7", border: "#d0d0d0" },
+  counsel: { ...DEFAULT_EMAIL_COLORS, header: "#0e2744", cardHeader: "#0e2744", button: "#0e2744", heading: "#0e2744", accent: "#0e2744", paper: "#f6f3ec", card: "#fbf8f2", border: "#ddd6c8" },
 };
 
 export function normalizeEmailHex(value: string | null | undefined) {
@@ -470,8 +472,10 @@ function paintEmailRoles(html: string, palette: EmailColors) {
   return html
     .replaceAll("background:#006fcf; padding:16px 32px;", `background:${palette.header}; padding:16px 32px;`)
     .replaceAll("background:#006fcf;padding:18px 32px;", `background:${palette.header};padding:18px 32px;`)
-    .replaceAll("background:#006fcf; padding:10px;", `background:${palette.header}; padding:10px;`)
-    .replaceAll("background:#006fcf; padding:8px;", `background:${palette.header}; padding:8px;`)
+    .replaceAll("background:#006fcf; padding:10px;", `background:${palette.cardHeader}; padding:10px;`)
+    .replaceAll("background:#006fcf; padding:8px;", `background:${palette.cardHeader}; padding:8px;`)
+    .replaceAll("background:#006fcf; color:#ffffff; padding:10px 8px;", `background:${palette.cardHeader}; color:#ffffff; padding:10px 8px;`)
+    .replaceAll("border-top:3px solid #006fcf", `border-top:3px solid ${palette.cardHeader}`)
     .replaceAll("background:#006fcf;", `background:${palette.button};`)
     .replaceAll("background:#006fcf", `background:${palette.button}`)
     .replaceAll("#006fcf", palette.button)

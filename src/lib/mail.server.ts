@@ -149,7 +149,7 @@ export async function readEmailStyles(sql: Sql): Promise<{ advisor: EmailStyle; 
   const rows = await sql<{ key: string; value: string }>`
     select key, value from site_settings where key in (
       'email_style_advisor', 'email_style_transactional', 'email_font', 'email_button_text', 'email_header_text',
-      'email_color_header', 'email_color_button', 'email_color_heading', 'email_color_accent',
+      'email_color_header', 'email_color_cardHeader', 'email_color_button', 'email_color_heading', 'email_color_accent',
       'email_color_paper', 'email_color_card', 'email_color_text', 'email_color_border', 'email_color_muted'
     )
   `;
