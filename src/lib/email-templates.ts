@@ -607,6 +607,10 @@ function companyCredit(company: string) {
   return `${escapeHtml(company)}. © ${new Date().getFullYear()}`;
 }
 
+function partnerBankNote(company: string) {
+  return `*Certain Promotional Certificate of Deposit (CD) offerings are facilitated through affiliated partner banks. The issuing and holding institution may differ from ${company}.`;
+}
+
 function trustBlocks() {
   const items = [
     ["Security you can trust", "Deposits are protected with FDIC coverage on the terms in this letter."],
@@ -831,9 +835,7 @@ export function leadLetter(input: {
   const protection = input.offer.protection.trim() || input.protection?.trim() || "Deposits are FDIC insured. Capital protection covers the first $250,000 per individual or $500,000 per joint account.";
   const bandFloors = input.offer.tiers.map((tier) => tier.minAmount).filter((amount) => Number.isFinite(amount) && amount > 0);
   const minimum = bandFloors.length ? `$${Math.min(...bandFloors).toLocaleString("en-US")}` : input.minimum?.trim() || "$100,000";
-  const fine = input.offer.finePrint.trim();
   const window = input.offer.startsOn && input.offer.endsOn ? `Offer available from ${formatOfferDate(input.offer.startsOn)} – ${formatOfferDate(input.offer.endsOn)}` : "";
-  const partnerNote = `*Certain Promotional Certificate of Deposit (CD) offerings are facilitated through affiliated partner banks. The issuing and holding institution may differ from ${company}.`;
   const fallback = defaultLeadCopy({
     leadName: name,
     company,
@@ -893,6 +895,10 @@ export function leadLetter(input: {
     .join("");
   const sign = advisorSignature(advisor, company);
   const help = companyHelp(input.companyPhone);
+  const disclosures = `${defaultExclusiveCopy().disclosures
+    .replaceAll("{{minimum}}", minimum)
+    .replaceAll("{{window}}", exclusiveWindow(input.offer))}\n\n${partnerBankNote(company)}`;
+  const disclosureHtml = disclosures.split(/\n{2,}/).map((part) => `<p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#5a6a7a;">${richText(part.trim())}</p>`).join("");
   const preheader = cards.slice(0, 2).map((card) => `${card.month}-month CD ${card.apy} APY`).join(" and ") || "Current certificate rates";
   const text = [
     `Dear ${name},`,
@@ -901,13 +907,14 @@ export function leadLetter(input: {
     `Early withdrawal penalties may apply. Minimum balance to open: ${minimum} new money required.`,
     offerText,
     input.offer.tiers.map((tier) => `${amountRange(tier)} · additional bonus ${formatBonus(tier.bonusPercent)} · total promotional APY ${promotionalTotal(input.terms.filter((term) => months.includes(term.months)), tier.months.filter((month) => months.includes(month)), tier.bonusPercent, "text")}`).join("\n"),
-    partnerNote,
     window,
     protectionText,
     ready,
     thanks,
     sign.text,
     input.companyPhone?.trim() ? `We're here to help. Call ${input.companyPhone.trim()}.` : "",
+    "Account terms and disclosures",
+    stripMarks(disclosures),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -974,7 +981,6 @@ export function leadLetter(input: {
                 </tr>
                 ${bonuses || `<tr><td colspan="3" style="padding:11px 14px;">No bonus tiers are set.</td></tr>`}
               </table>
-              <p style="margin:10px 0 0 0; text-align:center; font-size:13px; font-style:italic; color:#333;">${escapeHtml(partnerNote)}</p>
               ${window ? `<p style="margin:10px 0 0 0; text-align:center; font-size:13px; font-style:italic; color:#333;">${escapeHtml(window)}</p>` : ""}
             </td>
           </tr>
@@ -1020,8 +1026,9 @@ export function leadLetter(input: {
           </tr>
           <tr>
             <td style="padding:16px 36px 22px 36px; background:#f7fbfe;">
-              <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">${escapeHtml(fine || `This message was sent regarding a new-account promotion for a certificate of deposit. Promotional bonuses require ${minimum} in new money${window ? ` and are available ${window.replace("Offer available from ", "")}` : ""}. A penalty may be imposed for early withdrawal. Offer subject to account requirements and availability.`)}</p>
-              <p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#8a9aaa;">${companyCredit(company)}</p>
+              <p style="margin:0 0 4px 0; font-size:11px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:#12315c;">Account terms & disclosures</p>
+              ${disclosureHtml}
+              <p style="margin:12px 0 0 0; font-size:11px; line-height:16px; color:#8a9aaa;">${companyCredit(company)}</p>
             </td>
           </tr>
         </table>
@@ -2160,7 +2167,7 @@ export function exclusiveLetter(input: {
   const start = fillCopy(pick(copy?.start, fallback.start));
   const urge = fillCopy(pick(copy?.urge, fallback.urge));
   const closing = fillCopy(pick(copy?.closing, fallback.closing));
-  const disclosures = fillCopy(pick(copy?.disclosures, fallback.disclosures));
+  const disclosures = `${fillCopy(pick(copy?.disclosures, fallback.disclosures))}\n\n${partnerBankNote(company)}`;
   const logo = emailLogoSrc(input.logo, input.portalUrl);
   const mark = logo
     ? `<img src="${logo}" alt="${escapeHtml(company)}" height="32" style="display:block;height:32px;width:auto;border:0;">`
@@ -2188,7 +2195,7 @@ export function exclusiveLetter(input: {
     return `<tr>
       <td style="padding:11px 14px; background:${background}; ${rule} ${weight}">${escapeHtml(amountRange(tier))}</td>
       <td align="center" style="padding:11px 14px; background:${background}; ${rule} ${weight} color:#12315c;">${escapeHtml(formatBonus(tier.bonusPercent))}</td>
-      <td align="center" style="padding:11px 14px; background:${background}; ${rule} ${weight} color:#006fcf;">${total}</td>
+      <td align="center" style="padding:11px 14px; background:${background}; ${rule} ${weight} color:${last ? "#006fcf" : "#12315c"};">${total}</td>
     </tr>`;
   }).join("");
   const disclosureHtml = disclosures.split(/\n{2,}/).map((part) => `<p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#5a6a7a;">${richText(part.trim())}</p>`).join("");
