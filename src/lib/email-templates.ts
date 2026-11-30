@@ -476,6 +476,7 @@ function paintEmailRoles(html: string, palette: EmailColors) {
     .replaceAll("background:#006fcf; padding:8px;", `background:${palette.cardHeader}; padding:8px;`)
     .replaceAll("background:#006fcf; color:#ffffff; padding:10px 8px;", `background:${palette.cardHeader}; color:#ffffff; padding:10px 8px;`)
     .replaceAll("border-top:3px solid #006fcf", `border-top:3px solid ${palette.cardHeader}`)
+    .replaceAll("border-bottom:3px solid #006fcf", `border-bottom:3px solid ${palette.cardHeader}`)
     .replaceAll("background:#006fcf;", `background:${palette.button};`)
     .replaceAll("background:#006fcf", `background:${palette.button}`)
     .replaceAll("#006fcf", palette.button)
@@ -615,14 +616,14 @@ function trustBlocks() {
   const items = [
     ["Security you can trust", "Deposits are protected with FDIC coverage on the terms in this letter."],
     ["Competitive CD rates", "Choose the term that fits your goals and earn a rate that works for you."],
-    ["Terms that fit your plans", "10-month and 22-month options to save on your schedule."],
+    ["Terms that fit your plans", "Save on a schedule that works for you."],
   ];
-  const cell = (title: string, body: string) => `<td width="33%" valign="top" style="padding:6px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f7fbfe; border-top:3px solid #006fcf;"><tr><td style="padding:14px 12px; font-family:Arial, Helvetica, sans-serif;">
-    <p style="margin:0; font-size:14px; line-height:18px; font-weight:700; color:#12315c;">${escapeHtml(title)}</p>
-    <p style="margin:6px 0 0 0; font-size:12px; line-height:17px; color:#3d3d3d;">${escapeHtml(body)}</p>
+  const cell = (title: string, body: string) => `<td width="33%" height="78" valign="top" style="height:78px; padding:4px 6px;"><table role="presentation" width="100%" height="78" cellspacing="0" cellpadding="0" border="0" style="height:78px; background:#f7fbfe; border-bottom:3px solid #006fcf;"><tr><td height="78" valign="top" style="height:78px; padding:8px 12px 6px; font-family:Arial, Helvetica, sans-serif;">
+    <p style="margin:0; font-size:14px; line-height:17px; font-weight:700; color:#12315c;">${escapeHtml(title)}</p>
+    <p style="margin:3px 0 0 0; font-size:12px; line-height:15px; color:#3d3d3d;">${escapeHtml(body)}</p>
   </td></tr></table></td>`;
   return {
-    html: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:22px;"><tr>${items.map(([title, body]) => cell(title, body)).join("")}</tr></table>`,
+    html: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:0;"><tr>${items.map(([title, body]) => cell(title, body)).join("")}</tr></table>`,
     text: items.map(([title, body]) => `${title}\n${body}`).join("\n\n"),
   };
 }
@@ -1773,11 +1774,11 @@ export function followupLetter(input: {
           ${paragraph(thanks)}
           <div style="margin:12px 0 0 0;">${sign.html}</div>
         </td></tr>
+        ${trust ? `<tr><td style="padding:0 30px 14px 30px; background:#ffffff;">${trust.html}</td></tr>` : ""}
         <tr><td class="help-bar" style="background:#12315c; padding:18px 36px; color:#ffffff;">
           <p style="margin:0 0 4px 0; font-size:14px; font-weight:700; color:#ffffff;">We’re here to help.</p>
           <p style="margin:0; font-size:14px; line-height:21px; color:#ffffff;">For assistance or to speak with a representative, ${help}</p>
         </td></tr>
-        ${trust ? `<tr><td style="padding:8px 30px 18px 30px; background:#ffffff;">${trust.html}</td></tr>` : ""}
         <tr><td style="padding:16px 36px 22px 36px; background:#f7fbfe;">
           <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">Each application link expires 48 hours after this email is sent. Promotional rates are subject to availability and may change. A penalty may be imposed for early withdrawal.</p>
           <p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#8a9aaa;">${companyCredit(company)}</p>
@@ -2273,11 +2274,11 @@ export function exclusiveLetter(input: {
           ${paragraph(closing)}
           <div style="margin:12px 0 0 0;">${sign.html}</div>
         </td></tr>
+        <tr><td style="padding:0 30px 14px 30px; background:#ffffff;">${trust.html}</td></tr>
         <tr><td class="help-bar" style="background:#12315c; padding:18px 36px; color:#ffffff;">
           <p style="margin:0 0 4px 0; font-size:14px; font-weight:700; color:#ffffff;">We’re here to help.</p>
           <p style="margin:0; font-size:14px; line-height:21px; color:#ffffff;">For assistance or to speak with a representative, ${help}</p>
         </td></tr>
-        <tr><td style="padding:8px 30px 18px 30px; background:#ffffff;">${trust.html}</td></tr>
         <tr><td style="padding:16px 36px 22px 36px; background:#f7fbfe;">
           <p style="margin:0 0 4px 0; font-size:11px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:#12315c;">Account terms & disclosures</p>
           ${disclosureHtml}
