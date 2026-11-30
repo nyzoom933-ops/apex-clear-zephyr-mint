@@ -1,11 +1,69 @@
+// Restored mail delivery. Trust-block copy is included with the email styles.
 import { DEFAULT_COMPANY_NAME } from "@/lib/company";
+import type { MailStep, TrustBlock } from "@/lib/email-templates";
+import { normalizeTrustBlocks, renderStep } from "@/lib/email-templates";
 import type { Sql } from "@/lib/db";
-import { renderStep, type MailStep, normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors, fixArticles, type EmailStyle, type EmailColors } from "@/lib/email-templates";
 import { env } from "@/lib/env.server";
+
+export type MailFile = { filename: string; content: string; contentType?: string; contentId?: string };
 
 export type { MailStep };
 
-export async function ensureMailColumn(sql: Sql) {
+const STATUS_RANK: Record<string, number> = {
+  sent: 1,
+  processed: 1,
+  delivered: 2,
+  bounced: 4,
+  opened: 5,
+  clicked: 6,
+};
+const SMTP_ACTIVITY_URLS = ["https://us-api.smtp2go.com/v3/activity/search", "https://api.smtp2go.com/v3/activity/search", "https://eu-api.smtp2go.com/v3/activity/search"];
+const STATUS_LABEL: Record<string, string> = {
+  sent: "Sent",
+  delivered: "Delivered",
+  opened: "Opened",
+  clicked: "Clicked",
+  bounced: "Bounced",
+  complained: "Complained",
+};
+
+export async function readEmailStyles(sql: Sql) {
+  const rows = await sql<{ key: string; value: string }>`
+    select key, value from site_settings where key in (
+      'email_style_advisor', 'email_style_transactional', 'email_font', 'email_button_text', 'email_header_text', 'trust_blocks',
+      'email_color_header', 'email_color_cardHeader', 'email_color_button', 'email_color_heading', 'email_color_accent',
+      'email_color_paper', 'email_color_card', 'email_color_text', 'email_color_border', 'email_color_muted'
+    )
+  `;
+  const { normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors } = await import("@/lib/email-templates");
+  const stored: Record<string, string> = {};
+  const advisor = rows.find((row) => row.key === "email_style_advisor")?.value;
+  const transactional = rows.find((row) => row.key === "email_style_transactional")?.value;
+  const font = normalizeEmailFont(rows.find((row) => row.key === "email_font")?.value);
+  const buttonText = normalizeEmailHex(rows.find((row) => row.key === "email_button_text")?.value);
+  const headerText = normalizeEmailHex(rows.find((row) => row.key === "email_header_text")?.value);
+  let trust: TrustBlock[] = normalizeTrustBlocks(null);
+  for (const row of rows) {
+    if (row.key === "trust_blocks") {
+      try { trust = normalizeTrustBlocks(JSON.parse(row.value)); } catch { trust = normalizeTrustBlocks(null); }
+      continue;
+    }
+    if (!row.key.startsWith("email_color_")) continue;
+    stored[row.key.slice("email_color_".length)] = row.value;
+  }
+  const colors = normalizeEmailColors(stored);
+  return { advisor: normalizeEmailStyle(advisor), transactional: normalizeEmailStyle(transactional), font, buttonText, headerText, trust, colors: { ...colors, font, buttonText, headerText } };
+}
+
+export async function watchMailStatuses() {
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  const mail = await readMailConfig(sql);
+  if (!mail.statusWatch || !mail.smtpKey) return { updated: 0, opened: 0, checked: 0, changes: [] as { recipient: string; subject: string; status: string }[] };
+  return syncResendStatuses(sql, { quiet: true });
+}
+
+async function ensureMailColumn(sql) {
   await sql`alter table notifications add column if not exists html text not null default ''`;
   await sql`alter table notifications add column if not exists read_at timestamptz`;
   await sql`alter table notifications add column if not exists resend_id text not null default ''`;
@@ -14,29 +72,7 @@ export async function ensureMailColumn(sql: Sql) {
   await sql`alter table notifications add column if not exists mail_provider text not null default ''`;
   await sql`alter table notifications add column if not exists advisor_id text not null default ''`;
 }
-
-export async function notifyStep(
-  sql: Sql,
-  input: {
-    step: MailStep;
-    clientEmail: string;
-    clientName: string;
-    detail: string;
-    adminDetail?: string;
-    attachments?: MailFile[];
-    clientAttachments?: MailFile[];
-    relatedId?: string;
-    skipAdmin?: boolean;
-    extraHtml?: string;
-    replyTo?: string;
-    replyName?: string;
-    fromAddress?: string;
-    subject?: string;
-    advisorId?: string;
-    cc?: string[];
-    copy?: { subject?: string; lead?: string; next?: string };
-  },
-) {
+async function notifyStep(sql, input) {
   const companyName = await readCompanyName(sql);
   const companyPhone = await readCompanyPhone(sql);
   const emailLogo = await readEmailLogo(sql);
@@ -55,6 +91,7 @@ export async function notifyStep(
     transactionalStyle: styles.transactional,
     emailColors: styles.colors,
     copy: input.copy,
+    trustCopy: styles.trust
   });
   const deskDetail = input.adminDetail ?? (input.extraHtml ? "" : input.detail);
   const admin = renderStep(input.step, "admin", {
@@ -64,22 +101,19 @@ export async function notifyStep(
     companyName,
     companyPhone,
     emailLogo,
-    extraHtml: input.extraHtml,
+    extraHtml: input.extraHtml
   });
   const adminTo = (await readTelegram(sql)).chatId || "telegram";
   const messages = [
-    { audience: "client" as const, recipient: input.clientEmail, mail: client, attachments: input.clientAttachments ?? [] },
-    ...(input.skipAdmin ? [] : [{ audience: "admin" as const, recipient: adminTo, mail: admin, attachments: input.attachments ?? [] }]),
+    { audience: "client", recipient: input.clientEmail, mail: client, attachments: input.clientAttachments ?? [] },
+    ...input.skipAdmin ? [] : [{ audience: "admin", recipient: adminTo, mail: admin, attachments: input.attachments ?? [] }]
   ];
   await ensureMailColumn(sql);
-  let clientDelivery: { delivery: string; messageId: string; provider: string; error?: string } = { delivery: "stored", messageId: "", provider: "" };
+  let clientDelivery = { delivery: "stored", messageId: "", provider: "" };
   for (const message of messages) {
     const subject = message.audience === "client" && input.subject?.trim() ? input.subject.trim() : message.mail.subject;
     const advisorMail = message.audience === "client" && Boolean(input.replyTo);
-    const cc = (input.cc || []).map((item) => item.trim().toLowerCase()).filter((item) => item && item !== input.clientEmail.trim().toLowerCase());
-    const result = message.audience === "admin"
-      ? await deliverTelegram(sql, subject, message.mail.text, message.attachments)
-      : await deliver(message.recipient, subject, message.mail.text, message.mail.html, companyName, sql, message.attachments, advisorMail ? input.replyTo || "" : "", advisorMail ? input.replyName || "" : "", advisorMail ? input.fromAddress || "" : "", cc);
+    const result = message.audience === "admin" ? await deliverTelegram(sql, subject, message.mail.text, message.attachments, input.adminDetail || "") : await deliver(message.recipient, subject, message.mail.text, message.mail.html, companyName, sql, message.attachments, advisorMail ? input.replyTo || "" : "", advisorMail ? input.replyName || "" : "", advisorMail ? input.fromAddress || "" : "", input.cc || []);
     await sql`
       insert into notifications (id, audience, recipient, step, subject, body, html, related_id, delivery, resend_id, mail_status, mail_provider, advisor_id)
       values (
@@ -102,18 +136,12 @@ export async function notifyStep(
   }
   return clientDelivery;
 }
-
-export function readPortalOrigin(sql: Sql) {
-  return portalOrigin(sql);
-}
-
-async function portalOrigin(sql: Sql) {
-  const rows = await sql<{ value: string }>`select value from site_settings where key = 'public_domain'`;
+async function portalOrigin(sql) {
+  const rows = await sql`select value from site_settings where key = 'public_domain'`;
   const configured = rows[0]?.value?.trim().replace(/\/$/, "") || "";
   if (/^https?:\/\//i.test(configured)) return configured;
   return requestOrigin();
 }
-
 async function requestOrigin() {
   const configured = env("APP_URL") || env("PUBLIC_URL");
   if (configured) return configured.replace(/\/$/, "");
@@ -129,47 +157,20 @@ async function requestOrigin() {
   }
   return "";
 }
-
-async function readCompanyPhone(sql: Sql) {
-  const rows = await sql<{ value: string }>`select value from site_settings where key = 'company_phone'`;
+async function readCompanyPhone(sql) {
+  const rows = await sql`select value from site_settings where key = 'company_phone'`;
   return rows[0]?.value?.trim() || "";
 }
-
-async function readCompanyName(sql: Sql) {
-  const rows = await sql<{ value: string }>`select value from site_settings where key = 'company_name'`;
+async function readCompanyName(sql) {
+  const rows = await sql`select value from site_settings where key = 'company_name'`;
   return rows[0]?.value?.trim() || DEFAULT_COMPANY_NAME;
 }
-
-async function readEmailLogo(sql: Sql) {
-  const rows = await sql<{ value: string }>`select value from site_settings where key = 'email_logo'`;
+async function readEmailLogo(sql) {
+  const rows = await sql`select value from site_settings where key = 'email_logo'`;
   return rows[0]?.value || null;
 }
-
-export async function readEmailStyles(sql: Sql): Promise<{ advisor: EmailStyle; transactional: EmailStyle; font: string; buttonText: string; headerText: string; colors: EmailColors & { font: string; buttonText: string; headerText: string } }> {
-  const rows = await sql<{ key: string; value: string }>`
-    select key, value from site_settings where key in (
-      'email_style_advisor', 'email_style_transactional', 'email_font', 'email_button_text', 'email_header_text',
-      'email_color_header', 'email_color_cardHeader', 'email_color_button', 'email_color_heading', 'email_color_accent',
-      'email_color_paper', 'email_color_card', 'email_color_text', 'email_color_border', 'email_color_muted'
-    )
-  `;
-  const stored: Partial<EmailColors> = {};
-  const advisor = rows.find((row) => row.key === "email_style_advisor")?.value;
-  const transactional = rows.find((row) => row.key === "email_style_transactional")?.value;
-  const font = normalizeEmailFont(rows.find((row) => row.key === "email_font")?.value);
-  const buttonText = normalizeEmailHex(rows.find((row) => row.key === "email_button_text")?.value);
-  const headerText = normalizeEmailHex(rows.find((row) => row.key === "email_header_text")?.value);
-  for (const row of rows) {
-    if (!row.key.startsWith("email_color_")) continue;
-    const id = row.key.slice("email_color_".length) as keyof EmailColors;
-    stored[id] = row.value;
-  }
-  const colors = normalizeEmailColors(stored);
-  return { advisor: normalizeEmailStyle(advisor), transactional: normalizeEmailStyle(transactional), font, buttonText, headerText, colors: { ...colors, font, buttonText, headerText } };
-}
-
-export async function readMailConfig(sql: Sql) {
-  const rows = await sql<{ key: string; value: string }>`
+async function readMailConfig(sql) {
+  const rows = await sql`
     select key, value from site_settings where key in ('resend_api_key', 'mail_from', 'smtp2go_api_key', 'telegram_bot_token', 'telegram_chat_id', 'telegram_enabled', 'backup_schedule', 'mail_status_watch')
   `;
   let key = env("RESEND_API_KEY") || "";
@@ -192,82 +193,69 @@ export async function readMailConfig(sql: Sql) {
   }
   return { key, from, smtpKey, telegramToken, telegramChat, telegramEnabled, backupSchedule, statusWatch };
 }
-
-async function readTelegram(sql: Sql) {
+async function readTelegram(sql) {
   const mail = await readMailConfig(sql);
   return { token: mail.telegramToken, chatId: mail.telegramChat, enabled: mail.telegramEnabled };
 }
-
-export async function mailSetupView(sql: Sql) {
+async function mailSetupView(sql) {
   const mail = await readMailConfig(sql);
   return {
     hasKey: Boolean(mail.key),
-    keyHint: mail.key ? `…${mail.key.slice(-4)}` : "",
+    keyHint: mail.key ? `\u2026${mail.key.slice(-4)}` : "",
     mailFrom: mail.from,
     hasSmtpKey: Boolean(mail.smtpKey),
-    smtpKeyHint: mail.smtpKey ? `…${mail.smtpKey.slice(-4)}` : "",
+    smtpKeyHint: mail.smtpKey ? `\u2026${mail.smtpKey.slice(-4)}` : "",
     hasTelegram: Boolean(mail.telegramToken && mail.telegramChat),
-    telegramHint: mail.telegramToken ? `…${mail.telegramToken.slice(-4)}` : "",
+    telegramHint: mail.telegramToken ? `\u2026${mail.telegramToken.slice(-4)}` : "",
     telegramChat: mail.telegramChat,
     telegramEnabled: mail.telegramEnabled,
     backupSchedule: mail.backupSchedule,
-    statusWatch: mail.statusWatch,
+    statusWatch: mail.statusWatch
   };
 }
-
-export function cleanTelegramToken(value: string) {
+function cleanTelegramToken(value) {
   const token = value.trim();
   if (!token) return "";
-  if (!/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(token) || token.length > 120) throw new Error("Paste the bot token from BotFather. It looks like 123456:ABC…");
+  if (!/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(token) || token.length > 120) throw new Error("Paste the bot token from BotFather. It looks like 123456:ABC\u2026");
   return token;
 }
-
-export function cleanTelegramChat(value: string) {
+function cleanTelegramChat(value) {
   const chat = value.trim();
   if (!chat) return "";
   if (!/^-?\d{1,20}$/.test(chat)) throw new Error("The chat id is a number. For a group it usually starts with -100.");
   return chat;
 }
-
-function escapeTelegram(value: string) {
-  return value.replace(/&/g, "&" + "amp;").replace(/</g, "&" + "lt;").replace(/>/g, "&" + "gt;");
+function escapeTelegram(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
-
-async function deliverTelegram(sql: Sql, subject: string, text: string, attachments: MailFile[], expand = "") {
+async function deliverTelegram(sql, subject, text, attachments, expand = "") {
   const telegram = await readTelegram(sql);
   if (!telegram.enabled) return { delivery: "stored", messageId: "", provider: "telegram", error: "Desk notices are turned off." };
   if (!telegram.token || !telegram.chatId) return { delivery: "stored", messageId: "", provider: "telegram", error: "Save the bot token and chat id." };
   const sent = await postTelegram(telegram.token, telegram.chatId, subject, text, attachments, expand);
   return { delivery: sent.ok ? "sent" : "failed", messageId: sent.id, provider: "telegram", error: sent.error || "" };
 }
-
-export async function sendTelegramNotice(sql: Sql, subject: string, text: string, expand = "", files: MailFile[] = []) {
+async function sendTelegramNotice(sql, subject, text, expand = "", files = []) {
   const sent = await deliverTelegram(sql, subject, text, files, expand);
   return { delivery: sent.delivery, error: sent.error };
 }
-
-export async function sendTelegramBackup(sql: Sql, subject: string, text: string, files: MailFile[]) {
+async function sendTelegramBackup(sql, subject, text, files) {
   const telegram = await readTelegram(sql);
-  if (!telegram.token || !telegram.chatId) return "skipped" as const;
+  if (!telegram.token || !telegram.chatId) return "skipped";
   const sent = await postTelegram(telegram.token, telegram.chatId, subject, text, files);
-  return sent.ok ? "sent" as const : "failed" as const;
+  return sent.ok ? "sent" : "failed";
 }
-
-export async function lookupTelegramChats(sql: Sql, tokenInput: string) {
+async function lookupTelegramChats(sql, tokenInput) {
   const saved = await readTelegram(sql);
   const token = cleanTelegramToken(tokenInput) || saved.token;
   if (!token) throw new Error("Paste the bot token first.");
-  const response = await fetch(`https://api.telegram.org/bot${token}/getUpdates`, { signal: AbortSignal.timeout(12000) });
-  const payload = (await response.json().catch(() => ({}))) as {
-    ok?: boolean;
-    description?: string;
-    result?: Array<{ message?: { chat?: TelegramChat }; edited_message?: { chat?: TelegramChat }; channel_post?: { chat?: TelegramChat }; my_chat_member?: { chat?: TelegramChat } }>;
-  };
+  const response = await fetch(`https://api.telegram.org/bot${token}/getUpdates`, { signal: AbortSignal.timeout(12e3) });
+  const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.ok) {
     if (response.status === 404) throw new Error("Telegram does not recognize this bot token. Copy it again from BotFather, with no spaces.");
     throw new Error(payload.description || "Telegram did not return chats.");
   }
-  const chats = new Map<string, { id: string; label: string; type: string }>();
+  const chats = /* @__PURE__ */ new Map();
   for (const update of payload.result || []) {
     const chat = update.message?.chat || update.edited_message?.chat || update.channel_post?.chat || update.my_chat_member?.chat;
     if (!chat?.id) continue;
@@ -278,18 +266,14 @@ export async function lookupTelegramChats(sql: Sql, tokenInput: string) {
   if (!chats.size) throw new Error("The bot has not seen a message yet. Open the bot in Telegram, press Start, then look again.");
   return { chats: [...chats.values()] };
 }
-
-type TelegramChat = { id?: number; type?: string; title?: string; username?: string; first_name?: string; last_name?: string };
-
-export async function sendTelegramTest(sql: Sql) {
+async function sendTelegramTest(sql) {
   const telegram = await readTelegram(sql);
   if (!telegram.token || !telegram.chatId) throw new Error("Save the bot token and chat id first.");
   const sent = await postTelegram(telegram.token, telegram.chatId, "Desk notices", "This chat will receive desk notices instead of email.", []);
   if (!sent.ok) throw new Error(sent.error || "Telegram did not accept the test message.");
-  return { ok: true as const };
+  return { ok: true };
 }
-
-async function postTelegram(token: string, chatId: string, subject: string, text: string, attachments: MailFile[], expand = "") {
+async function postTelegram(token, chatId, subject, text, attachments, expand = "") {
   const notice = text.replace(/Please do not reply to this email\.[^\n]*/gi, "").replace(/\n{3,}/g, "\n\n").trim();
   const chunks = telegramChunks(telegramHtml(subject, notice, expand));
   let id = "";
@@ -297,61 +281,57 @@ async function postTelegram(token: string, chatId: string, subject: string, text
     const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(12000),
-      body: JSON.stringify({ chat_id: chatId, text: chunk, parse_mode: "HTML", disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(12e3),
+      body: JSON.stringify({ chat_id: chatId, text: chunk, parse_mode: "HTML", disable_web_page_preview: true })
     });
-    const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; description?: string; result?: { message_id?: number } };
+    const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) return { ok: false, id, error: payload.description || "Telegram rejected the message." };
     if (payload.result?.message_id) id = String(payload.result.message_id);
   }
   for (const file of attachments) {
     const bytes = Buffer.from(file.content, "base64");
-    if (!bytes.length) continue;
-    const photo = /^image\/(jpeg|png|webp|gif)$/i.test(file.contentType || "") || /\.(jpe?g|png|webp|gif)$/i.test(file.filename);
-    const sent = photo
-      ? await postTelegramFile(token, chatId, "sendPhoto", "photo", file.filename, bytes, file.contentType)
-      : await postTelegramFile(token, chatId, "sendDocument", "document", file.filename, bytes, file.contentType);
-    const delivered = sent.ok || !photo ? sent : await postTelegramFile(token, chatId, "sendDocument", "document", file.filename, bytes, file.contentType || "application/octet-stream");
+    const photo = /\.(jpe?g|png|webp|gif)$/i.test(file.filename);
+    const sent = photo ? await postTelegramFile(token, chatId, "sendPhoto", "photo", file.filename, bytes) : await postTelegramFile(token, chatId, "sendDocument", "document", file.filename, bytes);
+    const delivered = sent.ok || !photo ? sent : await postTelegramFile(token, chatId, "sendDocument", "document", file.filename, bytes);
     if (!delivered.ok) return { ok: false, id, error: delivered.error || "Telegram rejected an attachment." };
     if (delivered.id) id = delivered.id;
   }
   return { ok: true, id, error: "" };
 }
-
-async function postTelegramFile(token: string, chatId: string, method: "sendPhoto" | "sendDocument", field: "photo" | "document", filename: string, bytes: Buffer, contentType = "") {
+async function postTelegramFile(token, chatId, method, field, filename, bytes) {
   const form = new FormData();
   form.set("chat_id", chatId);
-  const type = contentType || (method === "sendPhoto" ? "image/jpeg" : "application/octet-stream");
-  const safeName = (filename || (method === "sendPhoto" ? "photo.jpg" : "file")).replace(/[^\w.\-]+/g, "-").slice(0, 80);
-  form.set(field, new Blob([Uint8Array.from(bytes)], { type }), safeName);
+  form.set(field, new Blob([new Uint8Array(bytes)]), filename || "image.jpg");
   const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
-    signal: AbortSignal.timeout(60000),
-    body: form,
+    signal: AbortSignal.timeout(2e4),
+    body: form
   });
-  const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; description?: string; result?: { message_id?: number } };
+  const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.ok) return { ok: false, id: "", error: payload.description || "Telegram rejected an attachment." };
   return { ok: true, id: payload.result?.message_id ? String(payload.result.message_id) : "", error: "" };
 }
+function telegramHtml(subject, text, expand) {
+  const head = `<b>${escapeTelegram(subject)}</b>
 
-function telegramHtml(subject: string, text: string, expand: string) {
-  const head = `<b>${escapeTelegram(subject)}</b>\n\n${escapeTelegram(text.trim())}`.slice(0, 3900);
+${escapeTelegram(text.trim())}`.slice(0, 3900);
   const extra = expand.trim();
   if (!extra || extra === text.trim()) return head;
   let body = extra.slice(0, 3500);
   let html = head;
   while (body.length > 40) {
-    html = `${head}\n\n<blockquote expandable>${escapeTelegram(body)}</blockquote>`;
+    html = `${head}
+
+<blockquote expandable>${escapeTelegram(body)}</blockquote>`;
     if (html.length <= 3900) return html;
     body = body.slice(0, Math.floor(body.length * 0.75));
   }
   return head;
 }
-
-function telegramChunks(value: string) {
+function telegramChunks(value) {
   const limit = 3900;
   if (value.length <= limit) return [value];
-  const parts: string[] = [];
+  const parts = [];
   let rest = value;
   while (rest.length) {
     parts.push(rest.slice(0, limit));
@@ -359,22 +339,19 @@ function telegramChunks(value: string) {
   }
   return parts;
 }
-
-export function cleanResendKey(value: string) {
+function cleanResendKey(value) {
   const key = value.trim();
   if (!key) return "";
   if (!/^re_[A-Za-z0-9_-]{8,}$/.test(key) || key.length > 200) throw new Error("Paste a Resend API key that starts with re_.");
   return key;
 }
-
-export function cleanSmtpKey(value: string) {
+function cleanSmtpKey(value) {
   const key = value.trim();
   if (!key) return "";
   if (key.length < 8 || key.length > 200) throw new Error("Paste the SMTP2GO API key.");
   return key;
 }
-
-export function cleanMailFrom(value: string) {
+function cleanMailFrom(value) {
   const from = value.trim();
   if (!from) return "";
   const email = from.match(/<([^>]+)>$/)?.[1] ?? from;
@@ -383,119 +360,68 @@ export function cleanMailFrom(value: string) {
   }
   return from;
 }
-
-export type MailFile = { filename: string; content: string; contentType?: string; contentId?: string };
-
-function senderAddress(from: string, name: string) {
+function senderAddress(from, name) {
   const email = from.match(/<([^>]+)>/)?.[1] ?? from;
   const safeName = name.replace(/[<>"]/g, "").trim();
   return safeName ? `${safeName} <${email}>` : from;
 }
-
-async function deliver(to: string, subject: string, text: string, html: string, companyName: string, sql: Sql, attachments: MailFile[] = [], replyTo = "", replyName = "", fromAddress = "", cc: string[] = []) {
+async function deliver(to, subject, text, html, companyName, sql, attachments = [], replyTo = "", replyName = "", fromAddress = "", cc = []) {
   const mail = await readMailConfig(sql);
   const from = fromAddress || mail.from;
   if (!mail.smtpKey) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "Add the SMTP2GO API key in Settings." };
   if (!from) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "Add the SMTP2GO from address in Settings." };
-  const prepared = await inlineEmailLogo(sql, html, attachments);
-  return deliverSmtp2go(to, subject, text, prepared.html, mail.smtpKey, from, replyTo, replyName, prepared.files, cc);
+  return deliverSmtp2go(to, subject, text, html, mail.smtpKey, from, replyTo, replyName, attachments, cc);
 }
-
-async function deliverSmtp2go(to: string, subject: string, text: string, html: string, apiKey: string, from: string, replyTo: string, replyName: string, attachments: MailFile[], cc: string[] = []) {
+async function deliverSmtp2go(to, subject, text, html, apiKey, from, replyTo, replyName, attachments, cc = []) {
   if (!apiKey) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "Save the SMTP2GO API key in Misc settings." };
   if (!from) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "This advisor has no verified mailbox." };
-  let last = "SMTP2GO did not respond.";
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const response = await fetch("https://api.smtp2go.com/v3/email/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Smtp2go-Api-Key": apiKey, accept: "application/json" },
-        signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({
-          sender: senderAddress(from, replyName),
-          to: [to],
-          subject,
-          html_body: fixArticles(html),
-          text_body: fixArticles(text),
-          ...(cc.length ? { cc } : {}),
-          ...(replyTo ? { custom_headers: [{ header: "Reply-To", value: replyTo }] } : {}),
-          ...smtpFiles(attachments),
-        }),
-      });
-      const payload = (await response.json().catch(() => ({}))) as { data?: { email_id?: string; failed?: number; error?: string; error_code?: string } };
-      const emailId = payload.data?.email_id ? String(payload.data.email_id) : "";
-      const ok = response.ok && Boolean(emailId) && !payload.data?.failed;
-      const error = payload.data?.error || payload.data?.error_code || "";
-      return { delivery: ok ? "sent" : "failed", messageId: ok ? emailId : "", provider: "smtp2go", error: ok ? "" : error || "SMTP2GO did not accept the message." };
-    } catch (caught) {
-      const message = caught instanceof Error && caught.message ? caught.message : "";
-      last = /aborted|timeout/i.test(message) ? "SMTP2GO took too long to answer. The send was tried again." : message || last;
-      if (attempt === 1 || !/aborted|timeout|fetch failed|network/i.test(message)) break;
-    }
+  try {
+    const response = await fetch("https://api.smtp2go.com/v3/email/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Smtp2go-Api-Key": apiKey, accept: "application/json" },
+      signal: AbortSignal.timeout(2e4),
+      body: JSON.stringify({
+        sender: senderAddress(from, replyName),
+        to: [to],
+        subject,
+        html_body: html,
+        text_body: text,
+        ...cc.length ? { cc } : {},
+        ...replyTo ? { custom_headers: [{ header: "Reply-To", value: replyTo }] } : {},
+        ...smtpFiles(attachments)
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+    const emailId = payload.data?.email_id ? String(payload.data.email_id) : "";
+    const ok = response.ok && Boolean(emailId) && !payload.data?.failed;
+    const error = payload.data?.error || payload.data?.error_code || "";
+    return { delivery: ok ? "sent" : "failed", messageId: ok ? emailId : "", provider: "smtp2go", error: ok ? "" : error || "SMTP2GO did not accept the message." };
+  } catch (caught) {
+    return { delivery: "failed", messageId: "", provider: "smtp2go", error: caught instanceof Error && caught.message ? caught.message : "SMTP2GO did not respond." };
   }
-  return { delivery: "failed", messageId: "", provider: "smtp2go", error: last };
 }
-
-export async function sendFromMailbox(
-  sql: Sql,
-  input: { to: string; subject: string; text: string; html: string; fromAddress: string; replyTo: string; replyName: string; attachments?: MailFile[] },
-) {
+async function sendFromMailbox(sql, input) {
   const mail = await readMailConfig(sql);
-  const prepared = await inlineEmailLogo(sql, input.html, input.attachments || []);
-  return deliverSmtp2go(input.to, input.subject, input.text, prepared.html, mail.smtpKey, input.fromAddress, input.replyTo, input.replyName, prepared.files);
+  return deliverSmtp2go(input.to, input.subject, input.text, input.html, mail.smtpKey, input.fromAddress, input.replyTo, input.replyName, input.attachments || [], input.cc || []);
 }
-
-export function emailLogoFile(logo: string | null | undefined): MailFile | null {
-  const match = logo?.trim().match(/^data:(image\/(?:png|jpeg|gif|webp|svg\+xml));base64,([a-zA-Z0-9+/=\s]+)$/i);
+function emailLogoFile(logo) {
+  const match = logo?.trim().match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([a-zA-Z0-9+/=\s]+)$/i);
   if (!match?.[2]) return null;
   const type = match[1].toLowerCase();
-  const extension = type.includes("svg") ? "svg" : type.includes("png") ? "png" : type.includes("gif") ? "gif" : type.includes("webp") ? "webp" : "jpg";
+  const extension = type.includes("png") ? "png" : type.includes("gif") ? "gif" : type.includes("webp") ? "webp" : "jpg";
   const filename = `logo.${extension}`;
   return { filename, content: match[2].replace(/\s/g, ""), contentType: type, contentId: filename };
 }
-
-async function inlineEmailLogo(sql: Sql, html: string, files: MailFile[]) {
-  if (!html.includes("<img")) return { html, files };
-  const logo = (await readEmailLogo(sql))?.trim() || "";
-  const file = emailLogoFile(logo);
-  const origin = await portalOrigin(sql);
-  if (!file?.contentId) {
-    if (origin && html.includes("/email-logo")) html = html.replace(/src=(["'])\/email-logo/gi, `src=$1${origin}/email-logo`);
-    return { html, files };
-  }
-  const cid = file.contentId;
-  const used = html.includes(`cid:${cid}`) || /\/email-logo/i.test(html) || (logo.startsWith("data:image/") && html.includes(logo.slice(0, 64)));
-  if (!used) return { html, files };
-  if (file.content.length > 400_000) {
-    if (origin) html = html.replace(/src=(["'])\/email-logo/gi, `src=$1${origin}/email-logo`);
-    return { html, files };
-  }
-  let next = html.replace(/src=(["'])(?:https?:\/\/[^"']+)?\/email-logo(?:\?[^"']*)?\1/gi, `src=$1cid:${cid}$1`);
-  if (logo.startsWith("data:image/") && next.includes(logo)) next = next.split(logo).join(`cid:${cid}`);
-  const attached = files.some((item) => item.contentId === cid);
-  return { html: next, files: attached ? files : [file, ...files] };
-}
-
-function smtpFiles(files: MailFile[]) {
+function smtpFiles(files) {
   const inline = files.filter((file) => file.contentId);
   const attached = files.filter((file) => !file.contentId);
-  const shape = (file: MailFile) => ({ filename: file.filename, fileblob: file.content, mimetype: file.contentType || "application/octet-stream" });
+  const shape = (file) => ({ filename: file.filename, fileblob: file.content, mimetype: file.contentType || "application/octet-stream" });
   return {
-    ...(attached.length ? { attachments: attached.map(shape) } : {}),
-    ...(inline.length ? { inlines: inline.map(shape) } : {}),
+    ...attached.length ? { attachments: attached.map(shape) } : {},
+    ...inline.length ? { inlines: inline.map(shape) } : {}
   };
 }
-
-const STATUS_RANK: Record<string, number> = {
-  sent: 1,
-  processed: 1,
-  delivered: 2,
-  bounced: 4,
-  opened: 5,
-  clicked: 6,
-};
-
-function rankStatus(event: string) {
+function rankStatus(event) {
   const name = event.trim().toLowerCase();
   if (name === "open") return "opened";
   if (name === "click") return "clicked";
@@ -503,19 +429,13 @@ function rankStatus(event: string) {
   if (name === "processed") return "sent";
   return STATUS_RANK[name] ? name : "";
 }
-
-type ActivityEvent = { email_id?: string; event?: string; recipient?: string; to?: string; subject?: string };
-
-const SMTP_ACTIVITY_URLS = ["https://us-api.smtp2go.com/v3/activity/search", "https://api.smtp2go.com/v3/activity/search", "https://eu-api.smtp2go.com/v3/activity/search"];
-
-function smtpStamp(date: Date) {
+function smtpStamp(date) {
   return date.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
-
-async function searchSmtpActivity(apiKey: string) {
-  const end = new Date();
-  const start = new Date(end.getTime() - 4 * 24 * 60 * 60 * 1000);
-  const events: ActivityEvent[] = [];
+async function searchSmtpActivity(apiKey) {
+  const end = /* @__PURE__ */ new Date();
+  const start = new Date(end.getTime() - 4 * 24 * 60 * 60 * 1e3);
+  const events = [];
   let sawOk = false;
   let lastStatus = 0;
   let lastError = "";
@@ -526,20 +446,20 @@ async function searchSmtpActivity(apiKey: string) {
       const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Smtp2go-Api-Key": apiKey, accept: "application/json" },
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(12e3),
         body: JSON.stringify({
           start_date: smtpStamp(start),
           end_date: smtpStamp(end),
           event_types: ["opened", "clicked", "delivered", "hard-bounced", "soft-bounced", "rejected", "spam"],
           limit: 100,
-          ...(token ? { continue_token: token } : {}),
-        }),
+          ...token ? { continue_token: token } : {}
+        })
       });
       if (!response.ok) {
         lastStatus = response.status;
         const text = await response.text().catch(() => "");
         try {
-          const parsed = JSON.parse(text) as { data?: { error?: string } };
+          const parsed = JSON.parse(text);
           lastError = parsed.data?.error || text.slice(0, 180);
         } catch {
           lastError = text.slice(0, 180);
@@ -547,7 +467,7 @@ async function searchSmtpActivity(apiKey: string) {
         break;
       }
       sawOk = true;
-      const payload = (await response.json()) as { data?: { events?: ActivityEvent[]; continue_token?: string } };
+      const payload = await response.json();
       const batch = payload.data?.events ?? [];
       events.push(...batch);
       hostEvents += batch.length;
@@ -558,55 +478,50 @@ async function searchSmtpActivity(apiKey: string) {
   }
   return { events, sawOk, lastStatus, lastError };
 }
-
-function activityKey(recipient: string, subject: string) {
+function activityKey(recipient, subject) {
   const clean = subject.trim().toLowerCase().replace(/[—–]/g, "-").replace(/\s+/g, " ");
   return `${recipient.trim().toLowerCase()}|${clean}`;
 }
-
-type SentMail = { email_id?: string; recipient?: string; to?: string; subject?: string; status?: string };
-
-async function searchSentMail(apiKey: string, emailIds: string[], flag?: "opened" | "clicked") {
-  const end = new Date();
-  const start = new Date(end.getTime() - 4 * 24 * 60 * 60 * 1000);
+async function searchSentMail(apiKey, emailIds, flag) {
+  const end = /* @__PURE__ */ new Date();
+  const start = new Date(end.getTime() - 4 * 24 * 60 * 60 * 1e3);
   const ids = emailIds.map((id) => id.trim()).filter(Boolean).slice(0, 50);
-  if (!ids.length) return { ok: false, emails: [] as SentMail[], lastError: "" };
+  if (!ids.length) return { ok: false, emails: [], lastError: "" };
   const urls = ["https://us-api.smtp2go.com/v3/email/search", "https://api.smtp2go.com/v3/email/search"];
   let lastError = "";
   for (const url of urls) {
     const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Smtp2go-Api-Key": apiKey, accept: "application/json" },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(12e3),
       body: JSON.stringify({
         start_date: smtpStamp(start),
         end_date: smtpStamp(end),
         email_id: ids,
         limit: 100,
-        ...(flag ? { [flag]: true } : {}),
-      }),
+        ...flag ? { [flag]: true } : {}
+      })
     });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       try {
-        const parsed = JSON.parse(text) as { data?: { error?: string } };
+        const parsed = JSON.parse(text);
         lastError = parsed.data?.error || text.slice(0, 180);
       } catch {
         lastError = text.slice(0, 180);
       }
       continue;
     }
-    const payload = (await response.json()) as { data?: { emails?: SentMail[] } };
+    const payload = await response.json();
     return { ok: true, emails: payload.data?.emails ?? [], lastError: "" };
   }
-  return { ok: false, emails: [] as SentMail[], lastError };
+  return { ok: false, emails: [], lastError };
 }
-
-export async function syncResendStatuses(sql: Sql, options?: { quiet?: boolean }) {
+async function syncResendStatuses(sql, options) {
   const mail = await readMailConfig(sql);
   const quiet = Boolean(options?.quiet);
   await ensureMailColumn(sql);
-  const rows = await sql<{ id: string; resend_id: string; mail_provider: string; recipient: string; subject: string; mail_status: string }>`
+  const rows = await sql`
     select id, resend_id, coalesce(mail_provider, '') as mail_provider, recipient, subject, coalesce(mail_status, '') as mail_status
     from notifications
     where created_at > now() - interval '30 days'
@@ -616,7 +531,7 @@ export async function syncResendStatuses(sql: Sql, options?: { quiet?: boolean }
   `;
   let updated = 0;
   let opened = 0;
-  const changes: Array<{ recipient: string; subject: string; status: string }> = [];
+  const changes = [];
   const smtpRows = rows.filter((row) => row.mail_provider === "smtp2go");
   const resendRows = rows.filter((row) => row.mail_provider !== "smtp2go" && row.resend_id);
   if (smtpRows.length) {
@@ -636,7 +551,7 @@ export async function syncResendStatuses(sql: Sql, options?: { quiet?: boolean }
       const [clicked, openedMail, sent] = await Promise.all([
         searchSentMail(mail.smtpKey, ids, "clicked"),
         searchSentMail(mail.smtpKey, ids, "opened"),
-        searchSentMail(mail.smtpKey, ids),
+        searchSentMail(mail.smtpKey, ids)
       ]);
       if (!clicked.ok && !openedMail.ok && !sent.ok) {
         if (quiet) return { updated, opened, checked: rows.length, changes };
@@ -645,43 +560,31 @@ export async function syncResendStatuses(sql: Sql, options?: { quiet?: boolean }
       events = [
         ...clicked.emails.map((email) => ({ ...email, event: "clicked" })),
         ...openedMail.emails.map((email) => ({ ...email, event: "opened" })),
-        ...sent.emails.map((email) => ({ ...email, event: email.status || "delivered" })),
+        ...sent.emails.map((email) => ({ ...email, event: email.status || "delivered" }))
       ];
     }
     if (!events.length) {
       if (!quiet) throw new Error("SMTP2GO returned no events for the last 4 days.");
     } else {
-    const bestById = new Map<string, string>();
-    const bestByLetter = new Map<string, string>();
-    const keep = (current: string, next: string) => ((STATUS_RANK[next] || 0) >= (STATUS_RANK[current] || 0) ? next : current);
-    for (const event of events) {
-      const next = rankStatus(event.event || "");
-      if (!next) continue;
-      const id = (event.email_id || "").trim();
-      if (id) bestById.set(id, keep(bestById.get(id) || "", next));
-      const recipient = event.recipient || event.to || "";
-      if (recipient && event.subject) bestByLetter.set(activityKey(recipient, event.subject), keep(bestByLetter.get(activityKey(recipient, event.subject)) || "", next));
-    }
-    const usedLetters = new Set<string>();
-    for (const row of smtpRows) {
-      const letter = activityKey(row.recipient, row.subject);
-      const idStatus = row.resend_id.trim() ? bestById.get(row.resend_id.trim()) || "" : "";
-      if (idStatus) usedLetters.add(letter);
-      const letterStatus = !idStatus && !usedLetters.has(letter) ? bestByLetter.get(letter) || "" : "";
-      if (letterStatus) usedLetters.add(letter);
-      const status = idStatus || letterStatus;
-      if (!status || (STATUS_RANK[status] || 0) <= (STATUS_RANK[row.mail_status] || 0)) continue;
-      const saved = await sql<{ id: string }>`
-        update notifications
-        set mail_status = ${status}, status_at = now()
-        where id = ${row.id} and coalesce(mail_status, '') = ${row.mail_status}
-        returning id
-      `;
-      if (!saved.length) continue;
-      updated += 1;
-      if (status === "opened" || status === "clicked") opened += 1;
-      changes.push({ recipient: row.recipient, subject: row.subject, status });
-    }
+      const bestById = /* @__PURE__ */ new Map();
+      const bestByLetter = /* @__PURE__ */ new Map();
+      const keep = (current, next) => (STATUS_RANK[next] || 0) >= (STATUS_RANK[current] || 0) ? next : current;
+      for (const event of events) {
+        const next = rankStatus(event.event || "");
+        if (!next) continue;
+        const id = (event.email_id || "").trim();
+        if (id) bestById.set(id, keep(bestById.get(id) || "", next));
+        const recipient = event.recipient || event.to || "";
+        if (recipient && event.subject) bestByLetter.set(activityKey(recipient, event.subject), keep(bestByLetter.get(activityKey(recipient, event.subject)) || "", next));
+      }
+      for (const row of smtpRows) {
+        const status = bestById.get(row.resend_id.trim()) || bestByLetter.get(activityKey(row.recipient, row.subject)) || "";
+        if (!status || (STATUS_RANK[status] || 0) <= (STATUS_RANK[row.mail_status] || 0)) continue;
+        await sql`update notifications set mail_status = ${status}, status_at = now() where id = ${row.id}`;
+        updated += 1;
+        if (status === "opened" || status === "clicked") opened += 1;
+        changes.push({ recipient: row.recipient, subject: row.subject, status });
+      }
     }
   }
   if (resendRows.length && mail.key) {
@@ -689,10 +592,10 @@ export async function syncResendStatuses(sql: Sql, options?: { quiet?: boolean }
       try {
         const response = await fetch(`https://api.resend.com/emails/${encodeURIComponent(row.resend_id)}`, {
           headers: { Authorization: `Bearer ${mail.key}` },
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(8e3)
         });
         if (!response.ok) continue;
-        const payload = (await response.json()) as { last_event?: string };
+        const payload = await response.json();
         const status = (payload.last_event || "sent").slice(0, 40);
         await sql`update notifications set mail_status = ${status}, status_at = now() where id = ${row.id}`;
         updated += 1;
@@ -705,53 +608,29 @@ export async function syncResendStatuses(sql: Sql, options?: { quiet?: boolean }
   return { updated, opened, checked: rows.length, changes };
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  sent: "Sent",
-  delivered: "Delivered",
-  opened: "Opened",
-  clicked: "Clicked",
-  bounced: "Bounced",
-  complained: "Complained",
-};
-
-export async function watchMailStatuses() {
-  const { getSql } = await import("@/lib/db");
-  const sql = await getSql();
-  const mail = await readMailConfig(sql);
-  if (!mail.statusWatch || !mail.smtpKey) return { checked: 0, updated: 0 };
-  const now = Date.now();
-  const claimed = await sql<{ key: string }>`
-    insert into site_settings (key, value) values ('mail_status_lock', ${String(now)})
-    on conflict (key) do update set value = excluded.value
-    where site_settings.value ~ '^[0-9]+$' and site_settings.value::bigint < ${now - 90_000}
-    returning key
-  `;
-  if (!claimed.length) return { checked: 0, updated: 0 };
-  const result = await syncResendStatuses(sql, { quiet: true });
-  const seen = new Set<string>();
-  const changes = result.changes.filter((change) => {
-    const key = `${change.status}|${change.recipient.trim().toLowerCase()}|${change.subject.trim().toLowerCase()}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  if (changes.length) {
-    const lines = changes.slice(0, 12).map((change) => `${STATUS_LABEL[change.status] || change.status} · ${change.recipient}\n${change.subject}`);
-    const more = changes.length > 12 ? `\n\n+${changes.length - 12} more` : "";
-    const subject = changes.length === 1 ? `Email ${(STATUS_LABEL[changes[0].status] || changes[0].status).toLowerCase()}` : `${changes.length} email statuses changed`;
-    await sendTelegramNotice(sql, subject, `${lines.join("\n\n")}${more}`);
-  }
-  return { checked: result.checked, updated: result.updated };
+export async function readPortalOrigin(sql: Sql) {
+  return portalOrigin(sql);
 }
 
-export function ensureMailStatusSchedule() {
+function ensureMailStatusSchedule() {
   const globalRef = globalThis as typeof globalThis & { __mailStatusTimer?: ReturnType<typeof setInterval>; __mailStatusRunning?: boolean };
   if (globalRef.__mailStatusTimer) return;
   const run = async () => {
     if (globalRef.__mailStatusRunning) return;
     globalRef.__mailStatusRunning = true;
     try {
-      await watchMailStatuses();
+      const { getSql } = await import("@/lib/db");
+      const sql = await getSql();
+      const mail = await readMailConfig(sql);
+      if (!mail.statusWatch || !mail.smtpKey) return;
+      const result = await syncResendStatuses(sql, { quiet: true });
+      if (!result.changes.length) return;
+      const lines = result.changes.slice(0, 12).map((change) => `${STATUS_LABEL[change.status] || change.status} · ${change.recipient}\n${change.subject}`);
+      const more = result.changes.length > 12 ? `\n\n+${result.changes.length - 12} more` : "";
+      const subject = result.changes.length === 1
+        ? `Email ${(STATUS_LABEL[result.changes[0].status] || result.changes[0].status).toLowerCase()}`
+        : `${result.changes.length} email statuses changed`;
+      await sendTelegramNotice(sql, subject, `${lines.join("\n\n")}${more}`);
     } catch (error) {
       console.error("[mail] Status check failed:", error);
     } finally {
@@ -761,3 +640,23 @@ export function ensureMailStatusSchedule() {
   globalRef.__mailStatusTimer = setInterval(() => void run(), 5 * 60 * 1000);
   setTimeout(() => void run(), 60_000);
 }
+
+export {
+  ensureMailColumn,
+  notifyStep,
+  readMailConfig,
+  mailSetupView,
+  cleanResendKey,
+  cleanSmtpKey,
+  cleanMailFrom,
+  cleanTelegramToken,
+  cleanTelegramChat,
+  sendTelegramNotice,
+  sendTelegramBackup,
+  lookupTelegramChats,
+  sendTelegramTest,
+  sendFromMailbox,
+  emailLogoFile,
+  syncResendStatuses,
+  ensureMailStatusSchedule,
+};

@@ -518,7 +518,7 @@ const CERTIFICATE_STEPS = new Set<MailStep>([
 export function renderStep(
   step: MailStep,
   audience: MailAudience,
-  input: { name: string; email: string; detail: string; companyName?: string; companyPhone?: string; emailLogo?: string | null; portalUrl?: string; extraHtml?: string; advisor?: MailAdvisor; advisorStyle?: string | null; transactionalStyle?: string | null; emailColors?: EmailPaint | null; copy?: { subject?: string; lead?: string; next?: string } },
+  input: { name: string; email: string; detail: string; companyName?: string; companyPhone?: string; emailLogo?: string | null; portalUrl?: string; extraHtml?: string; advisor?: MailAdvisor; advisorStyle?: string | null; transactionalStyle?: string | null; emailColors?: EmailPaint | null; copy?: { subject?: string; lead?: string; next?: string }; trustCopy?: TrustBlock[] | null },
 ): RenderedEmail {
   const item = STEPS[step];
   const company = input.companyName?.trim() || DEFAULT_COMPANY_NAME;
@@ -538,11 +538,11 @@ export function renderStep(
   const greeting = isFullLetter ? "" : audience === "client" ? `Hello ${name},` : "Operations desk,";
   const text = isFullLetter
     ? [input.detail.trim() || "The letter is in the HTML version.", portalUrl ? `Application\n${portalUrl}` : ""].filter(Boolean).join("\n\n")
-    : [greeting, "", lead, ...(input.detail.trim() ? ["", input.detail.trim()] : []), ...(next ? ["", "What happens next", next] : []), ...(portalUrl ? ["", "Open the investor portal", portalUrl] : []), ...(audience === "client" ? ["", trustBlocks().text] : []), "", "Please do not reply to this email. This mailbox is not monitored.", input.companyPhone?.trim() ? `We're here to help. Call ${input.companyPhone.trim()}.` : "We're here to help.", "", company].join("\n");
+    : [greeting, "", lead, ...(input.detail.trim() ? ["", input.detail.trim()] : []), ...(next ? ["", "What happens next", next] : []), ...(portalUrl ? ["", "Open the investor portal", portalUrl] : []), ...(audience === "client" ? ["", trustBlocks(input.trustCopy).text] : []), "", "Please do not reply to this email. This mailbox is not monitored.", input.companyPhone?.trim() ? `We're here to help. Call ${input.companyPhone.trim()}.` : "We're here to help.", "", company].join("\n");
   const fullLetter = !isFullLetter
     ? ""
     : input.extraHtml ||
-      (step === "invoice_advisor" ? sampleInvoiceAdvisorLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_account_ready" ? sampleAccountReadyLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_wealth" ? sampleWealthIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars_intro" ? sampleCdarsIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars" ? sampleCdarsLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_exclusive_fdic" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone, "standard") : step === "lead_exclusive" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_promo_reminder" ? samplePromoReminderLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_followup" ? sampleFollowupLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr_call" ? sampleHtrCallLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr" ? sampleHtrLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_intro" ? sampleLeadLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_extension" ? sampleExtensionLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_promo" ? samplePromoLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_invite_reminder" ? sampleReminderLetter(input.portalUrl, input.advisor, input.companyPhone) : sampleApplicationLetter(input.portalUrl, input.advisor, input.companyPhone));
+      (step === "invoice_advisor" ? sampleInvoiceAdvisorLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_account_ready" ? sampleAccountReadyLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_wealth" ? sampleWealthIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars_intro" ? sampleCdarsIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars" ? sampleCdarsLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_exclusive_fdic" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone, "standard", input.trustCopy) : step === "lead_exclusive" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone, undefined, input.trustCopy) : step === "lead_promo_reminder" ? samplePromoReminderLetter(input.portalUrl, input.advisor, input.companyPhone, input.trustCopy) : step === "lead_followup" ? sampleFollowupLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr_call" ? sampleHtrCallLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr" ? sampleHtrLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_intro" ? sampleLeadLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_extension" ? sampleExtensionLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_promo" ? samplePromoLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_invite_reminder" ? sampleReminderLetter(input.portalUrl, input.advisor, input.companyPhone) : sampleApplicationLetter(input.portalUrl, input.advisor, input.companyPhone));
   const chosenStyle = isFullLetter ? input.advisorStyle : input.transactionalStyle;
   return {
     step,
@@ -550,7 +550,7 @@ export function renderStep(
     label: item.label,
     subject,
     text,
-    html: applyEmailStyle(fullLetter || layout({ eyebrow: item.label, greeting, lead, lines, next, audience, company, companyPhone: input.companyPhone, logo: input.emailLogo, portalUrl, portalLabel: "Open the investor portal", extraHtml: fullLetterStep ? "" : input.extraHtml || "" }), chosenStyle, input.emailColors),
+    html: applyEmailStyle(fullLetter || layout({ eyebrow: item.label, greeting, lead, lines, next, audience, company, companyPhone: input.companyPhone, logo: input.emailLogo, portalUrl, portalLabel: "Open the investor portal", extraHtml: fullLetterStep ? "" : input.extraHtml || "", trustCopy: input.trustCopy }), chosenStyle, input.emailColors),
   };
 }
 
@@ -573,8 +573,8 @@ export function renderPair(step: MailStep, input: { name: string; email: string;
   };
 }
 
-export function templateCatalog(companyName = DEFAULT_COMPANY_NAME, emailLogo: string | null = null, portalUrl = "", advisor?: MailAdvisor, companyPhone = "", styles?: { advisor?: string | null; transactional?: string | null; font?: string | null; buttonText?: string | null; headerText?: string | null; colors?: EmailPaint | null }) {
-  const sample = { ...SAMPLE_EMAIL, companyName, emailLogo, portalUrl, advisor, companyPhone, advisorStyle: styles?.advisor, transactionalStyle: styles?.transactional, emailColors: { ...(styles?.colors || {}), font: styles?.font || styles?.colors?.font, buttonText: styles?.buttonText ?? styles?.colors?.buttonText, headerText: styles?.headerText ?? styles?.colors?.headerText } };
+export function templateCatalog(companyName = DEFAULT_COMPANY_NAME, emailLogo: string | null = null, portalUrl = "", advisor?: MailAdvisor, companyPhone = "", styles?: { advisor?: string | null; transactional?: string | null; font?: string | null; buttonText?: string | null; headerText?: string | null; colors?: EmailPaint | null; trust?: TrustBlock[] | null }) {
+  const sample = { ...SAMPLE_EMAIL, companyName, emailLogo, portalUrl, advisor, companyPhone, advisorStyle: styles?.advisor, transactionalStyle: styles?.transactional, emailColors: { ...(styles?.colors || {}), font: styles?.font || styles?.colors?.font, buttonText: styles?.buttonText ?? styles?.colors?.buttonText, headerText: styles?.headerText ?? styles?.colors?.headerText }, trustCopy: styles?.trust };
   return (Object.keys(STEPS) as MailStep[]).filter((step) => step !== "inbox_note").flatMap((step) => [
     renderStep(step, "client", sample),
     renderStep(step, "admin", sample),
@@ -612,19 +612,31 @@ function partnerBankNote(company: string) {
   return `*Certain Promotional Certificate of Deposit (CD) offerings are facilitated through affiliated partner banks. The issuing and holding institution may differ from ${company}.`;
 }
 
-function trustBlocks() {
-  const items = [
-    ["Security you can trust", "Deposits are protected with FDIC coverage on the terms in this letter."],
-    ["Competitive CD rates", "Choose the term that fits your goals and earn a rate that works for you."],
-    ["Terms that fit your plans", "Save on a schedule that works for you."],
-  ];
-  const cell = (title: string, body: string) => `<td width="33%" height="78" valign="top" style="height:78px; padding:4px 6px;"><table role="presentation" width="100%" height="78" cellspacing="0" cellpadding="0" border="0" style="height:78px; background:#f7fbfe; border-bottom:3px solid #006fcf;"><tr><td height="78" valign="top" style="height:78px; padding:8px 12px 6px; font-family:Arial, Helvetica, sans-serif;">
-    <p style="margin:0; font-size:14px; line-height:17px; font-weight:700; color:#12315c;">${escapeHtml(title)}</p>
-    <p style="margin:3px 0 0 0; font-size:12px; line-height:15px; color:#3d3d3d;">${escapeHtml(body)}</p>
-  </td></tr></table></td>`;
+export type TrustBlock = { title: string; body: string };
+
+export const DEFAULT_TRUST_BLOCKS: TrustBlock[] = [
+  { title: "Confidence in every deposit", body: "Your eligible deposits are protected by FDIC insurance, providing added peace of mind and financial security." },
+  { title: "Make your savings work harder", body: "Earn competitive interest with a fixed CD rate, giving you a clear picture of your potential returns." },
+  { title: "A simple way to save", body: "Enjoy a straightforward account-opening process, transparent terms, and easy-to-understand savings options." },
+];
+
+export function normalizeTrustBlocks(value: unknown): TrustBlock[] {
+  const rows = Array.isArray(value) ? value : [];
+  return DEFAULT_TRUST_BLOCKS.map((item, index) => {
+    const row = rows[index] as { title?: string; body?: string } | undefined;
+    const title = typeof row?.title === "string" ? row.title.trim() : "";
+    const body = typeof row?.body === "string" ? row.body.trim() : "";
+    return { title: title || item.title, body: body || item.body };
+  });
+}
+
+function trustBlocks(copy?: TrustBlock[] | null) {
+  const items = normalizeTrustBlocks(copy);
+  const heads = items.map((item) => `<td width="33%" valign="top" align="left" style="width:33%; padding:8px 12px 0 12px; background:#f7fbfe; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:17px; font-weight:700; color:#12315c; text-align:left;">${escapeHtml(item.title)}</td>`).join("");
+  const bodies = items.map((item) => `<td width="33%" valign="top" align="left" style="width:33%; padding:6px 12px 8px 12px; background:#f7fbfe; border-bottom:3px solid #006fcf; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:16px; color:#3d3d3d; text-align:left;">${escapeHtml(item.body)}</td>`).join("");
   return {
-    html: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:0;"><tr>${items.map(([title, body]) => cell(title, body)).join("")}</tr></table>`,
-    text: items.map(([title, body]) => `${title}\n${body}`).join("\n\n"),
+    html: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:0; border-collapse:separate; border-spacing:8px 0;"><tr>${heads}</tr><tr>${bodies}</tr></table>`,
+    text: items.map((item) => `${item.title}\n${item.body}`).join("\n\n"),
   };
 }
 
@@ -1677,6 +1689,7 @@ export function followupLetter(input: {
   kicker?: string;
   title?: string;
   trust?: boolean;
+  trustCopy?: TrustBlock[] | null;
 }) {
   const company = input.company.trim() || DEFAULT_COMPANY_NAME;
   const name = input.leadName.trim() || "Client";
@@ -1717,7 +1730,7 @@ export function followupLetter(input: {
         <p style="margin:8px 0 0 0; font-size:14px; line-height:21px; color:#333333;">${escapeHtml(codeNote)}</p>
       </td></tr></table>`
     : "";
-  const trust = input.trust ? trustBlocks() : null;
+  const trust = input.trust ? trustBlocks(input.trustCopy) : null;
   const text = [
     `Dear ${name},`,
     stripMarks(opening),
@@ -1821,6 +1834,7 @@ export function promoReminderLetter(input: {
   copy?: FollowupCopy | null;
   promoCode?: string;
   link?: string;
+  trustCopy?: TrustBlock[] | null;
 }) {
   const base = defaultPromoReminderCopy();
   const copy = input.copy;
@@ -1852,7 +1866,7 @@ export function promoReminderLetter(input: {
   });
 }
 
-function samplePromoReminderLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string) {
+function samplePromoReminderLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string, trustCopy?: TrustBlock[] | null) {
   const base = applicationUrl(portalUrl);
   return promoReminderLetter({
     leadName: "Jonah Hale",
@@ -1862,6 +1876,7 @@ function samplePromoReminderLetter(portalUrl?: string, advisor?: MailAdvisor, co
     companyPhone,
     promoCode: "CDPROMO",
     link: base || "#",
+    trustCopy,
   }).html;
 }
 
@@ -2080,7 +2095,7 @@ export function defaultExclusiveCopy(name = "Promo rates 250+"): ExclusiveCopy {
     title: name,
     yieldLine: "Earn up to **{{apy}}** Annual Percentage Yield (APY)",
     intro: "Thank you for your interest in {{company}}. Based on your interest, I wanted to share our current New-Client Promotional CD Offer, which features fixed rates and additional promotional rate enhancements for qualifying new deposits.",
-    both: "Both {{terms}} are available, with total promotional APYs of up to **{{apy}}**, depending on the qualifying deposit amount.",
+    both: "{{availability}}, with total promotional APYs of up to **{{apy}}**, depending on the qualifying deposit amount.",
     enhance: "Qualifying deposits are eligible for an additional rate enhancement based on the total deposit amount. The applicable enhancement is reflected in the total promotional APY shown below.",
     windowNote: "Promotional offer valid {{window}}. Promotional APYs are available to qualifying new clients meeting applicable new-money and deposit requirements. Rates and availability are subject to change.",
     fdic: "All deposits placed at {{company}} are covered by the standard FDIC insurance amount of $250,000 per customer. If your deposits exceed this amount, we can help you unlock more insurance protection for greater peace of mind. We'll split your deposit into increments less than $250,000 and place these funds across our network of well-capitalized banks. By doing this, your entire deposit remains fully protected, while you continue to work with just one bank.",
@@ -2110,6 +2125,7 @@ export function exclusiveLetter(input: {
   copy?: ExclusiveCopy | null;
   months?: number[];
   fdicStyle?: "added" | "standard";
+  trustCopy?: TrustBlock[] | null;
 }) {
   const company = input.company.trim() || DEFAULT_COMPANY_NAME;
   const name = input.leadName.trim() || "Client";
@@ -2126,7 +2142,14 @@ export function exclusiveLetter(input: {
     ...input.offer,
     tiers: input.offer.tiers.map((tier) => ({ ...tier, months: tier.months.filter((month) => months.includes(month)) })),
   }) || "—";
-  const termLabel = cards.length ? cards.map((card) => `${card.month}-month`).join(" and ") + (cards.length === 1 ? " term" : " terms") : "10-month and 22-month terms";
+  const names = cards.map((card) => `${card.month}-month`);
+  const joined = names.length <= 1 ? names[0] || "" : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+  const termLabel = names.length === 1 ? `${joined} term` : names.length ? `${joined} terms` : "10-month and 22-month terms";
+  const availability = names.length === 1
+    ? `The ${termLabel} is available`
+    : names.length === 2
+      ? `Both ${termLabel} are available`
+      : `The ${termLabel} are available`;
   const termChoice = cards.length === 1
     ? `${cards[0].month} months`
     : cards.length === 2
@@ -2144,6 +2167,7 @@ export function exclusiveLetter(input: {
     .replaceAll("{{company}}", company)
     .replaceAll("{{apy}}", maxApy)
     .replaceAll("{{terms}}", termLabel)
+    .replaceAll("{{availability}}", availability)
     .replaceAll("{{termChoice}}", termChoice)
     .replaceAll("(10 or 22 months)", `(${termChoice})`)
     .replaceAll("{{window}}", window)
@@ -2157,7 +2181,8 @@ export function exclusiveLetter(input: {
   const title = fillCopy(stockName(copy?.title) ? variantName : copy!.title);
   const yieldLine = fillCopy(pick(copy?.yieldLine, fallback.yieldLine)).replaceAll("5.75%", maxApy === "—" ? "5.75%" : maxApy);
   const intro = fillCopy(pick(copy?.intro, fallback.intro));
-  const both = fillCopy(pick(copy?.both, fallback.both)).replaceAll("5.75%", maxApy === "—" ? "5.75%" : maxApy);
+  let both = fillCopy(pick(copy?.both, fallback.both)).replaceAll("5.75%", maxApy === "—" ? "5.75%" : maxApy);
+  if (/^Both\s/i.test(both) && names.length !== 2) both = both.replace(/^Both\s+.+?\sare available/i, availability);
   const enhance = fillCopy(pick(copy?.enhance, fallback.enhance));
   const windowNote = fillCopy(pick(copy?.windowNote, fallback.windowNote));
   const standardFdic = "Eligible deposits are insured by the Federal Deposit Insurance Corporation (FDIC) up to **$250,000 per depositor, per insured bank, per ownership category**, including principal and accrued interest, subject to applicable FDIC rules.";
@@ -2200,7 +2225,7 @@ export function exclusiveLetter(input: {
     </tr>`;
   }).join("");
   const disclosureHtml = disclosures.split(/\n{2,}/).map((part) => `<p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#5a6a7a;">${richText(part.trim())}</p>`).join("");
-  const trust = trustBlocks();
+  const trust = trustBlocks(input.trustCopy);
   const text = [
     company,
     "Member FDIC",
@@ -2316,7 +2341,7 @@ function exclusiveWindow(offer: PromoOffer) {
   return `${startMonth} ${start.getUTCDate()}, ${start.getUTCFullYear()} – ${endMonth} ${end.getUTCDate()}, ${end.getUTCFullYear()}`;
 }
 
-function sampleExclusiveLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string, fdicStyle?: "added" | "standard") {
+function sampleExclusiveLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string, fdicStyle?: "added" | "standard", trustCopy?: TrustBlock[] | null) {
   return exclusiveLetter({
     leadName: "Jonah Hale",
     company: DEFAULT_COMPANY_NAME,
@@ -2325,6 +2350,7 @@ function sampleExclusiveLetter(portalUrl?: string, advisor?: MailAdvisor, compan
     companyPhone,
     minimum: "$100,000",
     fdicStyle,
+    trustCopy,
     terms: [
       { months: 10, apy: "4.50%" },
       { months: 22, apy: "4.50%" },
@@ -2697,7 +2723,7 @@ function helpFooter(phone: string | undefined) {
   <tr><td style="padding:12px 32px 4px; font-family:Arial,sans-serif; font-size:12px; line-height:18px; color:#8c8c8c;">Please do not reply to this email. This mailbox is not monitored.</td></tr>`;
 }
 
-function layout(input: { eyebrow: string; greeting: string; lead: string; lines: string[]; next?: string; audience: MailAudience; company: string; companyPhone?: string; logo?: string | null; portalUrl?: string; portalLabel?: string; extraHtml?: string }) {
+function layout(input: { eyebrow: string; greeting: string; lead: string; lines: string[]; next?: string; audience: MailAudience; company: string; companyPhone?: string; logo?: string | null; portalUrl?: string; portalLabel?: string; extraHtml?: string; trustCopy?: TrustBlock[] | null }) {
   const facts = input.lines
     .map((line) => `<p style="margin:0 0 6px;font-size:14px;line-height:1.4;color:#3d3d3d;">${escapeHtml(line)}</p>`)
     .join("");
@@ -2714,7 +2740,7 @@ function layout(input: { eyebrow: string; greeting: string; lead: string; lines:
     ? `<tr><td style="padding:20px 32px 0;font-family:Arial,sans-serif;">${mailButton(input.portalUrl, input.portalLabel || "Open the investor portal")}</td></tr>`
     : "";
   const trust = input.audience === "client"
-    ? `<tr><td style="padding:8px 16px 28px;">${trustBlocks().html}</td></tr>`
+    ? `<tr><td style="padding:8px 16px 28px;">${trustBlocks(input.trustCopy).html}</td></tr>`
     : "";
   const who = input.audience === "client" ? "Investor note" : "Desk note";
   const logo = emailLogoSrc(input.logo, input.portalUrl);

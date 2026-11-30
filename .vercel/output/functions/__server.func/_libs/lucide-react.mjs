@@ -1,5 +1,5 @@
 import { o as __toESM } from "../_runtime.mjs";
-import { X as require_react } from "./@tanstack/react-router+[...].mjs";
+import { Y as require_react } from "./@tanstack/react-router+[...].mjs";
 //#region node_modules/lucide-react/dist/esm/shared/src/utils.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 /**
@@ -633,6 +633,19 @@ var SlidersHorizontal = createLucideIcon("sliders-horizontal", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var TrendingUp = createLucideIcon("trending-up", [["polyline", {
+	points: "22 7 13.5 15.5 8.5 10.5 2 17",
+	key: "126l90"
+}], ["polyline", {
+	points: "16 7 22 7 22 13",
+	key: "kwv8wd"
+}]]);
+/**
+* @license lucide-react v0.510.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var TriangleAlert = createLucideIcon("triangle-alert", [
 	["path", {
 		d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
@@ -647,6 +660,21 @@ var TriangleAlert = createLucideIcon("triangle-alert", [
 		key: "p32p05"
 	}]
 ]);
+/**
+* @license lucide-react v0.510.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var User = createLucideIcon("user", [["path", {
+	d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2",
+	key: "975kel"
+}], ["circle", {
+	cx: "12",
+	cy: "7",
+	r: "4",
+	key: "17ys0d"
+}]]);
 /**
 * @license lucide-react v0.510.0 - ISC
 *
@@ -674,4 +702,4 @@ var X = createLucideIcon("x", [["path", {
 	key: "d8bk6v"
 }]]);
 //#endregion
-export { Bell as C, CalendarClock as S, BadgePercent as T, FileText as _, Shield as a, Check as b, Plus as c, MapPin as d, Lock as f, FileUp as g, IdCard as h, SlidersHorizontal as i, Percent as l, Landmark as m, Wallet as n, ShieldCheck as o, LayoutDashboard as p, TriangleAlert as r, Receipt as s, X as t, Menu as u, ChevronLeft as v, Banknote as w, CalendarRange as x, ChevronDown as y };
+export { CalendarRange as C, BadgePercent as D, Banknote as E, Check as S, Bell as T, IdCard as _, TrendingUp as a, ChevronLeft as b, ShieldCheck as c, Percent as d, Menu as f, Landmark as g, LayoutDashboard as h, TriangleAlert as i, Receipt as l, Lock as m, Wallet as n, SlidersHorizontal as o, MapPin as p, User as r, Shield as s, X as t, Plus as u, FileUp as v, CalendarClock as w, ChevronDown as x, FileText as y };

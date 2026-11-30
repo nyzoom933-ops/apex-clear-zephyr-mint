@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronDown, Menu, X } from "lucide-react";
 import { headerActionClass, SiteHeader, useBrand } from "@/components/site-header";
-import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter } from "@/lib/email-templates";
+import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, DEFAULT_TRUST_BLOCKS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter } from "@/lib/email-templates";
 import { wealthIntroLetter } from "@/lib/wealth-letter";
 import {
   adminLogin,
@@ -370,7 +370,7 @@ function EmailsPanel() {
   const [audience, setAudience] = useState("all");
   const [origin, setOrigin] = useState("");
   const brand = useBrand();
-  const [emailStyles, setEmailStyles] = useState({ advisor: "classic", transactional: "classic", font: "style", buttonText: "", headerText: "", colors: { ...DEFAULT_EMAIL_COLORS } });
+  const [emailStyles, setEmailStyles] = useState({ advisor: "classic", transactional: "classic", font: "style", buttonText: "", headerText: "", colors: { ...DEFAULT_EMAIL_COLORS }, trust: DEFAULT_TRUST_BLOCKS });
   const [styleStatus, setStyleStatus] = useState("");
   const signature = advisors.find(item => item.id === signatureId) ?? advisors[0];
   const templates = templateCatalog(brand.companyName, brand.emailLogo, brand.publicDomain || origin, signature, brand.companyPhone, emailStyles).filter(item => audience === "all" || item.audience === audience);
@@ -398,13 +398,26 @@ function EmailsPanel() {
     setStyleStatus("Saving…");
     saveEmailStyles({ data: next }).then(() => setStyleStatus("Email colors reset.")).catch(() => setStyleStatus("Could not save the letter colors."));
   }
+  function chooseTrust(index, key, value) {
+    const trust = (emailStyles.trust || DEFAULT_TRUST_BLOCKS).map((block, item) => item === index ? { ...block, [key]: value } : block);
+    const next = { ...emailStyles, trust };
+    setEmailStyles(next);
+    setStyleStatus("Saving…");
+    saveEmailStyles({ data: next }).then(() => setStyleStatus("Saved.")).catch(() => setStyleStatus("Could not save the trust blocks."));
+  }
+  function resetTrust() {
+    const next = { ...emailStyles, trust: DEFAULT_TRUST_BLOCKS };
+    setEmailStyles(next);
+    setStyleStatus("Saving…");
+    saveEmailStyles({ data: next }).then(() => setStyleStatus("Trust blocks restored.")).catch(() => setStyleStatus("Could not save the trust blocks."));
+  }
   useEffect(() => {
     listAdvisors().then(people => {
       setAdvisors(people);
       setSignatureId(current => current || people[people.length - 1]?.id || "");
     }).catch(() => void 0);
   }, []);
-  return <section><h1 className="text-3xl font-semibold">Email templates</h1><p className="mt-2 max-w-2xl text-fg">Client letters are email. Desk copies of those steps are sent to Telegram. Lead letters sign off with the advisor you select.</p><label className="mt-4 block max-w-md text-sm"><span className="font-semibold text-primary">Signature</span><select className={`${controlClass} mt-1`} value={signature?.id ?? ""} onChange={event => setSignatureId(event.target.value)}>{advisors.length === 0 ? <option value="">No advisors yet</option> : null}{advisors.map(item => <option key={item.id} value={item.id}>{item.name}{item.role ? ` · ${item.role}` : ""}{item.email ? ` · ${item.email}` : ""}</option>)}</select></label><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Advisor letters</span><select className={`${controlClass} mt-1`} value={emailStyles.advisor} onChange={event => chooseStyle("advisor", event.target.value)}>{EMAIL_STYLES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className="mt-1 block text-xs text-fg">{EMAIL_STYLES.find(item => item.id === emailStyles.advisor)?.note}</span></label><label className="block text-sm"><span className="font-semibold text-primary">Transactional notes</span><select className={`${controlClass} mt-1`} value={emailStyles.transactional} onChange={event => chooseStyle("transactional", event.target.value)}>{EMAIL_STYLES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className="mt-1 block text-xs text-fg">{EMAIL_STYLES.find(item => item.id === emailStyles.transactional)?.note}</span></label><label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Email body font</span><select className={`${controlClass} mt-1`} value={emailStyles.font || "style"} onChange={event => chooseStyle("font", event.target.value)}>{EMAIL_FONTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className="mt-1 block text-xs text-fg">Used for the letter text. Match the letter style keeps Arial, or Georgia on Letterhead and Counsel.</span></label></div><div className="mt-4 grid max-w-3xl gap-3 sm:grid-cols-2">{EMAIL_COLOR_FIELDS.map(field => <ColorSetting key={field.id} label={field.label} value={emailStyles.colors?.[field.id] || DEFAULT_EMAIL_COLORS[field.id]} onChange={value => chooseColor(field.id, value)} />)}<div><ColorSetting label="Header text" value={emailStyles.headerText || "#ffffff"} onChange={value => chooseStyle("headerText", value)} /><button type="button" className="mt-1 text-xs font-semibold text-primary" onClick={() => chooseStyle("headerText", "")}>Use automatic header text</button></div><div><ColorSetting label="Button text" value={emailStyles.buttonText || "#ffffff"} onChange={value => chooseStyle("buttonText", value)} /><button type="button" className="mt-1 text-xs font-semibold text-primary" onClick={() => chooseStyle("buttonText", "")}>Use automatic button text</button></div></div><button type="button" className="mt-3 text-sm font-semibold text-primary" onClick={resetColors}>Reset email colors</button><p className="mt-1 max-w-2xl text-xs text-fg">A color left at its starting value follows the letter style. Header text covers the company name, Member FDIC, and the other words in the colored header. Button text and header text stay automatic until you pick a color.</p>{styleStatus ? <p className="mt-2 text-sm text-fg">{styleStatus}</p> : null}<div className="mt-4 flex flex-wrap gap-2">{["all", "client", "admin"].map(key => <button key={key} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (audience === key ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setAudience(key)}>{key === "all" ? "All" : key === "client" ? "Client" : "Admin"}</button>)}</div><ul className="mt-4 grid gap-4">{templates.map(item => <li key={`${item.step}-${item.audience}`} className="rounded-md border border-border bg-surface px-4 py-3"><p className="text-xs font-semibold uppercase tracking-wide text-action">{item.audience === "admin" ? "Desk" : "Client"} · {item.label}</p><p className="mt-1 font-semibold text-primary">{item.subject}</p><LetterPreview html={item.html} title={item.subject} height="h-[640px]" /></li>)}</ul></section>;
+  return <section><h1 className="text-3xl font-semibold">Email templates</h1><p className="mt-2 max-w-2xl text-fg">Client letters are email. Desk copies of those steps are sent to Telegram. Lead letters sign off with the advisor you select.</p><label className="mt-4 block max-w-md text-sm"><span className="font-semibold text-primary">Signature</span><select className={`${controlClass} mt-1`} value={signature?.id ?? ""} onChange={event => setSignatureId(event.target.value)}>{advisors.length === 0 ? <option value="">No advisors yet</option> : null}{advisors.map(item => <option key={item.id} value={item.id}>{item.name}{item.role ? ` · ${item.role}` : ""}{item.email ? ` · ${item.email}` : ""}</option>)}</select></label><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Advisor letters</span><select className={`${controlClass} mt-1`} value={emailStyles.advisor} onChange={event => chooseStyle("advisor", event.target.value)}>{EMAIL_STYLES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className="mt-1 block text-xs text-fg">{EMAIL_STYLES.find(item => item.id === emailStyles.advisor)?.note}</span></label><label className="block text-sm"><span className="font-semibold text-primary">Transactional notes</span><select className={`${controlClass} mt-1`} value={emailStyles.transactional} onChange={event => chooseStyle("transactional", event.target.value)}>{EMAIL_STYLES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className="mt-1 block text-xs text-fg">{EMAIL_STYLES.find(item => item.id === emailStyles.transactional)?.note}</span></label><label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Email body font</span><select className={`${controlClass} mt-1`} value={emailStyles.font || "style"} onChange={event => chooseStyle("font", event.target.value)}>{EMAIL_FONTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select><span className="mt-1 block text-xs text-fg">Used for the letter text. Match the letter style keeps Arial, or Georgia on Letterhead and Counsel.</span></label></div><div className="mt-4 grid max-w-3xl gap-3 sm:grid-cols-2">{EMAIL_COLOR_FIELDS.map(field => <ColorSetting key={field.id} label={field.label} value={emailStyles.colors?.[field.id] || DEFAULT_EMAIL_COLORS[field.id]} onChange={value => chooseColor(field.id, value)} />)}<div><ColorSetting label="Header text" value={emailStyles.headerText || "#ffffff"} onChange={value => chooseStyle("headerText", value)} /><button type="button" className="mt-1 text-xs font-semibold text-primary" onClick={() => chooseStyle("headerText", "")}>Use automatic header text</button></div><div><ColorSetting label="Button text" value={emailStyles.buttonText || "#ffffff"} onChange={value => chooseStyle("buttonText", value)} /><button type="button" className="mt-1 text-xs font-semibold text-primary" onClick={() => chooseStyle("buttonText", "")}>Use automatic button text</button></div></div><button type="button" className="mt-3 text-sm font-semibold text-primary" onClick={resetColors}>Reset email colors</button><div className="mt-6 max-w-3xl"><h2 className="text-lg font-semibold text-primary">Trust blocks</h2><p className="mt-1 text-sm text-fg">These three cards sit above the help bar. Each heading stays on the top row and each paragraph on the row below.</p><div className="mt-3 grid gap-4">{(emailStyles.trust || DEFAULT_TRUST_BLOCKS).map((block, index) => <div key={index} className="grid gap-2 rounded-md border border-border p-3"><label className="block text-sm"><span className="font-semibold text-primary">Heading {index + 1}</span><input className={`${controlClass} mt-1`} value={block.title} onChange={event => chooseTrust(index, "title", event.target.value)} /></label><label className="block text-sm"><span className="font-semibold text-primary">Text {index + 1}</span><textarea className={`${controlClass} mt-1 min-h-20`} value={block.body} onChange={event => chooseTrust(index, "body", event.target.value)} /></label></div>)}</div><button type="button" className="mt-3 text-sm font-semibold text-primary" onClick={resetTrust}>Restore trust block text</button></div><p className="mt-1 max-w-2xl text-xs text-fg">A color left at its starting value follows the letter style. Header text covers the company name, Member FDIC, and the other words in the colored header. Button text and header text stay automatic until you pick a color.</p>{styleStatus ? <p className="mt-2 text-sm text-fg">{styleStatus}</p> : null}<div className="mt-4 flex flex-wrap gap-2">{["all", "client", "admin"].map(key => <button key={key} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (audience === key ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setAudience(key)}>{key === "all" ? "All" : key === "client" ? "Client" : "Admin"}</button>)}</div><ul className="mt-4 grid gap-4">{templates.map(item => <li key={`${item.step}-${item.audience}`} className="rounded-md border border-border bg-surface px-4 py-3"><p className="text-xs font-semibold uppercase tracking-wide text-action">{item.audience === "admin" ? "Desk" : "Client"} · {item.label}</p><p className="mt-1 font-semibold text-primary">{item.subject}</p><LetterPreview html={item.html} title={item.subject} height="h-[640px]" /></li>)}</ul></section>;
 }
 var MAIL_STATUS_LABEL = {
   opened: "Opened",
@@ -2201,7 +2214,8 @@ function LeadsPanel({
     companyPhone: brand.companyPhone,
     minimum: "$100,000",
     copy: exclusiveText,
-    months: selectedRates
+    months: selectedRates,
+    trustCopy: emailStyles.trust
   });
   const exclusiveFdicMail = exclusiveLetter({
     leadName: activeName.trim() || "there",
@@ -2215,7 +2229,8 @@ function LeadsPanel({
     minimum: "$100,000",
     copy: exclusiveText,
     months: selectedRates,
-    fdicStyle: "standard"
+    fdicStyle: "standard",
+    trustCopy: emailStyles.trust
   });
   const htrStandard = defaultHtrCopy();
   const htrText = htrCopy ?? htrStandard;
@@ -2263,7 +2278,8 @@ function LeadsPanel({
     companyPhone: brand.companyPhone,
     copy: reminderText,
     promoCode: reminderText.promoCode || promoCode,
-    link: previewLink || "#"
+    link: previewLink || "#",
+    trustCopy: emailStyles.trust
   });
   const cdarsMail = cdarsLetter({
     leadName: activeName.trim() || "there",
@@ -2886,20 +2902,20 @@ function LeadQuickMail({ leads, advisors, onClose, onSent }) {
     const name = lead.name.trim() || "there";
     const common = { leadName: name, company: brand.companyName, advisor, logo: brand.emailLogo, portalUrl: brand.publicDomain, companyPhone: brand.companyPhone };
     if (kind === "rates") return offer ? leadLetter({ ...common, terms, offer, months: selectedRates }) : null;
-    if (kind === "exclusive") return exclusiveLetter({ ...common, terms, offer: offer ?? blankOffer, minimum: "$100,000", months: selectedRates });
-    if (kind === "exclusive-fdic") return exclusiveLetter({ ...common, terms, offer: offer ?? blankOffer, minimum: "$100,000", months: selectedRates, fdicStyle: "standard" });
+    if (kind === "exclusive") return exclusiveLetter({ ...common, terms, offer: offer ?? blankOffer, minimum: "$100,000", months: selectedRates, trustCopy: emailStyles.trust });
+    if (kind === "exclusive-fdic") return exclusiveLetter({ ...common, terms, offer: offer ?? blankOffer, minimum: "$100,000", months: selectedRates, fdicStyle: "standard", trustCopy: emailStyles.trust });
     if (kind === "extension") return extensionLetter(common);
     if (kind === "htr") return htrLetter(common);
     if (kind === "htr-call") return htrLetter({ ...common, schedule: true, link: `${previewOrigin || "https://preview.local"}/call?token=preview` });
     if (kind === "followup") return followupLetter({ ...common, link: previewLink || "#", promoCode: "" });
-    if (kind === "reminder") return promoReminderLetter({ ...common, link: previewLink || "#", promoCode: "" });
+    if (kind === "reminder") return promoReminderLetter({ ...common, link: previewLink || "#", promoCode: "", trustCopy: emailStyles.trust });
     if (kind === "cdars") return cdarsLetter({ ...common, terms: cdarsRates, link: previewLink || "#" });
     if (kind === "cdars-intro") return cdarsIntroLetter({ ...common, terms: cdarsRates });
     if (kind === "wealth") return wealthIntroLetter({ leadName: name, company: brand.companyName, advisor, logo: brand.emailLogo, portalUrl: brand.publicDomain, companyPhone: brand.companyPhone, link: previewOrigin ? `${previewOrigin}/onboarding?invite=preview` : "", callLink: previewOrigin ? `${previewOrigin}/call?token=preview` : "https://preview.local/call?token=preview", offers: brokeredOffers, terms, promo: offer });
     const copy = defaultApplicationCopy({ leadName: name, company: brand.companyName, months: 0, advisorName: advisor?.name, variant: "promo" });
     if (lead.process === "portal") copy.instruction = "Please use the button below to access your application and create a password. Once submitted, you can continue in the investor portal.";
     return applicationLetter({ ...common, months: 0, apy: "", terms: promoTerms.filter((term) => selectedRates.includes(term.months)), offer: offer ?? blankOffer, link: previewLink, variant: "promo", copy });
-  }, [lead, kind, advisor, brand, terms, offer, cdarsRates, brokeredOffers, previewLink, previewOrigin, promoTerms, selectedRates]);
+  }, [lead, kind, advisor, brand, terms, offer, cdarsRates, brokeredOffers, previewLink, previewOrigin, promoTerms, selectedRates, emailStyles]);
 
   const step = QUICK_MAIL.find((item) => item[0] === kind)?.[2] || "lead_intro";
   const preview = letter ? renderStep(step, "client", {

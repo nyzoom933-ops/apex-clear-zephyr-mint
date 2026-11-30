@@ -4391,11 +4391,12 @@ var require_lib = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 //#endregion
 //#region node_modules/pg/esm/index.mjs
 var esm_exports = /* @__PURE__ */ __exportAll({
+	Client: () => Client,
 	Pool: () => Pool,
 	types: () => types
 });
 var import_lib = /* @__PURE__ */ __toESM(require_lib(), 1);
-import_lib.default.Client;
+var Client = import_lib.default.Client;
 var Pool = import_lib.default.Pool;
 import_lib.default.Connection;
 var types = import_lib.default.types;

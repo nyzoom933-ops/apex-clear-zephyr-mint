@@ -1,6 +1,6 @@
 import { r as __exportAll } from "../_runtime.mjs";
 import { t as __exportAll$1 } from "./rolldown-runtime-D7D4PA-g.mjs";
-import { E as fromJSON, F as resolveManifestCssLink, G as isRedirect, H as isDangerousProtocol, I as waitForReason, J as rootRouteId, K as parseRedirect, L as _getRenderedMatches, M as getScriptPreloadAttrs, N as getStylesheetHref, O as toCrossJSONAsync, P as resolveManifestAssetLink, R as executeRewriteInput, S as require_jsx_runtime, U as isPromise, X as require_react, Y as isNotFound, a as isSsrResponse, c as stripSsrResponseBody, i as disposeSsrResponse, k as toCrossJSONStream, n as bindSsrResponseToRequest, o as normalizeSsrResponse, p as RouterProvider, r as defineHandlerCallback, s as replaceSsrResponse, t as renderRouterToStream, z as invariant } from "../_libs/@tanstack/react-router+[...].mjs";
+import { E as fromJSON, F as resolveManifestCssLink, G as isRedirect, H as isDangerousProtocol, I as waitForReason, J as isNotFound, K as parseRedirect, L as _getRenderedMatches, M as getScriptPreloadAttrs, N as getStylesheetHref, O as toCrossJSONAsync, P as resolveManifestAssetLink, R as executeRewriteInput, S as require_jsx_runtime, U as isPromise, Y as require_react, a as isSsrResponse, c as stripSsrResponseBody, i as disposeSsrResponse, k as toCrossJSONStream, n as bindSsrResponseToRequest, o as normalizeSsrResponse, p as RouterProvider, q as rootRouteId, r as defineHandlerCallback, s as replaceSsrResponse, t as renderRouterToStream, z as invariant } from "../_libs/@tanstack/react-router+[...].mjs";
 import { n as createServerHistory } from "../_libs/tanstack__history.mjs";
 import { a as defaultSerovalDeserializerPlugins, i as createRawStreamRPCPlugin, n as attachRouterServerSsrUtils, o as makeSerovalPlugin, r as getNormalizedURL, s as createSerializationAdapter, t as mergeHeaders } from "../_libs/@tanstack/router-core+[...].mjs";
 import { i as toResponse, n as parseCookies, r as setCookie, t as H3Event } from "../_libs/h3-v2+rou3.mjs";
@@ -144,7 +144,7 @@ var HEADERS = { TSS_SHELL: "X-TSS_SHELL" };
 * the dev styles URL for route-scoped CSS collection.
 */
 async function getStartManifest(matchedRoutes) {
-	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-DHTySSAX.mjs");
+	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-Dok7ckov.mjs");
 	const startManifest = tsrStartManifest();
 	let routes = startManifest.routes;
 	routes[rootRouteId];
@@ -166,223 +166,519 @@ async function getStartManifest(matchedRoutes) {
 var manifest = {
 	"0188318a2c47fa577e85feac06e6f5e249d0b6c7e53b943032e8bf9cbd432ce9": {
 		functionName: "getInvestmentTypes_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"02b7668fc3103722c55943d2937dc074b4587039d5764961161a9eef30b550ba": {
+		functionName: "listLeadMailReport_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"086d122f3efa6c686bf24c8a0a29d9842df0c7257a7d0578bf123e4d97fdfd98": {
+		functionName: "submitCallSchedule_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"0a4e4b3c4401fa3b3502245b8864092fe1dfbf357dc425ac9e606cc03de423a5": {
 		functionName: "listAdvisors_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"0c2893adb1eced58881b1d55c05b582549240989ae8ded4163990d2b7a762e4e": {
+		functionName: "sendLeadPromoReminder_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"0dd86c4e38f61031f951360da7f3dbfffe85875caf0157d03c52015d7c0ca04a": {
+		functionName: "downloadPaymentReceipt_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"0e18fb755c3b9192c3bf5c5a0a25f75c8c86dd9137d2b1957934c80761d1d3ef": {
+		functionName: "sendLeadHtr_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"0f451eddeb56c829e11f56b26f1ff2d3b6e08872d34ba9c4500146316e3c1b8a": {
+		functionName: "requestLeadInvite_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"0f5f8992dd6fc9fc7c928871fd84f000a2960be36e6b0a17a8c2b5754647577a": {
+		functionName: "getEmailStyles_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"12f4b4b02646ab8a0052ac7b5978c50b7463c527e446252c66f8f1d13b14f152": {
+		functionName: "restoreDatabaseBackup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"14d5859f0b3d118d95224b17545edafa3c44d2392d74fbad4df409eb908be182": {
+		functionName: "exportCrmLeads_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"15bb4887dde39d3cd45f0ac0f1099831bb1e30bc708e9002486e6ac16d71333a": {
 		functionName: "investorLogin_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"15dca57f795e6ae56b7ab042755d2eeb7fb1aee841f555b937707d59a5fcbb88": {
 		functionName: "markMyNotificationsRead_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"16fd6b11cf9fa04297d8ea76f7c4eacb294886b61fcfeb9db1bb42d0acec2f1e": {
+		functionName: "importPerfexLeads_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"19f1231488dc5a012a40246146c49a527b94c53d3a06a4387cc28d0d8f08e030": {
 		functionName: "getMailSetup_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"1b0a37303ffbd8eb9e7d9ffb7033bf9c04a2d7776b7ca0438dc0376b0f8319cb": {
 		functionName: "saveMailSetup_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"1b59404f5dd7ebf22a4802040e66ad34f86c454a3111963b9acb931d6cb5f54e": {
 		functionName: "listApplications_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"1d3491e9a27c290f295bfb69f2dd0ee4ad31f715b28d28a35caa1a9795dd1685": {
 		functionName: "deleteCrmLead_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"1d7dd1759ab84778ab5b9b229f224047f59ac2c5105d78f3624bf14c13600b0f": {
+		functionName: "listTransactions_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"1d916ce53ed1636f14f29e607d03cd01c89f6e35b988da74a2dc466789b5ee25": {
 		functionName: "getCdTerms_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"219438d22bbc21708bd4abc3bd7eddea3cd96ec5b11376a18ba34dd62bba657c": {
 		functionName: "downloadInvoicePdf_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"235975828bb244b7c6ed79d65c65405cd317a7beb6c5cc27142a7bdf1c16d7f7": {
+		functionName: "restoreIntroOpen_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"238daabfda5c31e82d6a467078e892b727c983c5c9d29aa504fae0102a20f263": {
 		functionName: "investorLogout_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"25fe9236a843dc7e98e5c2bece3677868aff30ffef42a6ccde12fa1fcab19437": {
+		functionName: "saveBrokeredOffers_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"28639448847527aef1826f4f745157090a6a1af2599abf65e21d411c290cf195": {
+		functionName: "lookupTelegramChats_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"28f25c5a8580090bdf548d7bf75d08544cfe13fdbdcb7b4bd24ed2098d8f3703": {
 		functionName: "getPromo_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"2e2eafc3c130800cd476299ebeff265ed2f9d9548eb67737a5d554f9e06a20e8": {
 		functionName: "rejectPayment_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"2f83f4b9946b9da9bedd5b26404c83efb0b680df2d872ad2ea3fa0ce99fcd863": {
 		functionName: "updateFunding_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"30ca33edd096df33eb25f13a58ca0e5162e2f20ff77e0f839960e6af1d840b6e": {
+		functionName: "pulseDeskSync_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"320d5ad8293a8028b17b2a0c8ba59e0d25494a6dafccb7a8797177a2d0495ec8": {
 		functionName: "saveCrmLead_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"32642dfdd8e6e2a2f7eb4db19beddffd1503ff5314f099712d46bbb4e4581549": {
+		functionName: "sendLeadCdarsIntro_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"343321a975f0f5b1926cf4a4b702a28553cc355cbf8a5f1ca79197a7593bb8cf": {
 		functionName: "clearDatabase_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"36d26e5dce43d3d3a77fb6d34d8199bf57c9136b23385e8382c2cf06b4630848": {
 		functionName: "signFunding_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"371eaa94c7375a34014cafb3e1a903c29a0227fb832652248e5dfd387c9b158c": {
 		functionName: "getMyFundings_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"3754a86483459de8d5529376902c7d1a6db453dd4875518000ae59c2da85e509": {
+		functionName: "sendLeadExclusive_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"3b7403158c566da6ae1eb4259dbfbee040745195dfbd3da7bd0b1d1f7123cdf4": {
+		functionName: "requestPortalAccess_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"3e8bfc025d7d23523585ae897a8b806115214c886ff8881823685248c5841036": {
+		functionName: "updatePreparedAmount_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"46006108a43b5955e153161c38d4a991ad7fb79bc7fb49b43872dc805a179a48": {
 		functionName: "sendLeadIntro_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"46b1c2c15b64cae3a5f34e1f1853ec2283ddfdfe186c71434db5870369340362": {
 		functionName: "setSiteBrand_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"48d5a6ea211957ef115da61e253a9c39f785ebf602da2d8a44e4178e61018144": {
 		functionName: "getSiteBrand_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"4a0c6703b1c73482e66d9218f561ef543bba87dc23cd01da8b87596cad7a39ae": {
+		functionName: "listTrashOpens_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"4a6966013385a352ad0acb33566eb344af174937a9680f9348fb50740ab3bdce": {
+		functionName: "createClientFunding_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"4e0ee8356c5ccf6f9221df4d98ab36de6079de15b47569f344278a4287a5594b": {
 		functionName: "deleteFunding_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"50e434e4661047995cde6080e4f35a68cff32918b5adde7bd6ad46dac1f7da22": {
+		functionName: "requestApplicationDocuments_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"52f3fadbf51684d421239de98d7fd568f46e4c5dbb746257f91c8b70752be064": {
+		functionName: "previewPaymentReceipt_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"534f7038f18160b4eac8c5cb49248389231a1539b4d648c55d0aa079635bc8f9": {
+		functionName: "trashIntroOpen_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"53eddeec68c65dab79a58ff3da78a86c23a311a0fd114a80d1bce986b77ddd5d": {
 		functionName: "saveSmtpSetup_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"5b3485680a61fdbe00901baec6e48e61c54c817aa7d11f55d114b30a90e4cbfd": {
+		functionName: "saveCloudSetup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"5d8f54581b80ae7ec5be5d76c84b7861cc4338ad370485edd3b2090d4a473f2d": {
+		functionName: "getCloudSetup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"5eaeca63a5096b3695ca0a26b8176d5fd2c1b5b8eef6d8bd88d3c8f4ecaa420d": {
+		functionName: "downloadOpensReport_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"5edd854841c5220bfdf7cd162ccff167680add27784ef7b26a1accec376751da": {
 		functionName: "saveInvestmentType_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"64e571949c6904d479b931962a67f5730ea6ec30f9ec8f72292dc6aecfc41156": {
+		functionName: "updateInvestorProfile_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"65a7a10b5c938741219fad35d71a6925b4094c3763aee671945a0ed540ab4900": {
 		functionName: "saveInvoiceBilling_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"66f71ed29ab13a116e3dd84ca1a543d06e53a14a665bbd9a1ebff38826697b11": {
+		functionName: "saveEmailStyles_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"670101ceb9a8c4921096966f8043a6883d6040bc7c4869c99684ec1805a93a9d": {
 		functionName: "getPaymentFile_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"678d8deb1bdf617744fb2a948039adbac09f7fd126791920b54f537200acd03f": {
+		functionName: "changeInvestorPassword_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"6a86477eba8540b130452f88c66410600b380a565e903ce8673bf4ca55c9fab0": {
+		functionName: "sendTelegramTest_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"6c94b907b765dac60edd50710f5e613129185957a7f8ad3c5e3c86ed449bebe7": {
+		functionName: "sendLeadExtension_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"6d04e2b2142ca7fdd455d85b986e7dc11f966e7df5a2ab55be070d017bdfb090": {
 		functionName: "runDatabaseBackup_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"6de8632200df66a38365aee3917e684b81f72c467bf2adc6189eeaa5a8bbafae": {
+		functionName: "applicationAccountTerms_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"6e1efb263437baa4a649ac0395fdbd6290df839cd5f5e0afeb5b6fd9c9ff443f": {
 		functionName: "createDeskLogin_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"7123a0f1827ab182e080b8ee5731e8656bf3eda9f728947ac3649ee265ee4bda": {
 		functionName: "deleteApplication_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"7219f1c213a1a4fa1b641b668e75c08e3c5ebb792f395b26f00c7da1bcfa951a": {
+		functionName: "syncInboxNow_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"73721388a7e950ee57a69ed556f6b495cf15aa093aded44196a91e2db51dc36f": {
+		functionName: "sendAdvisorInvoice_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"74d26177fe3151e9932f10ee84521805b5c9291b00b18f08ef4eb90e24921fe9": {
+		functionName: "testCloudSetup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"765c7c71751ca870f5f7258b7f800a304c6a7ca77be480b2eeb48d9bf4356d6d": {
 		functionName: "saveDeskLogin_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"77d03951a209f31c50c597255d022704b13de997f740c7fb04bbbdb2cc02d8ee": {
 		functionName: "downloadInvestmentPdf_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"79a080371190251308ddf2d2cfdf57938d462d4a4ec8f6a26273bff709de9ca2": {
+		functionName: "listInboxMessages_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"7a25bb9444ff54d726f867aa071c78571c98f0852fce3af75bf6e281aaee9022": {
 		functionName: "cancelFunding_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"7b50bd6e596679fe8759352efff6da788bf65b5c6f4458e7d4e70bcd96c23585": {
 		functionName: "listNotifications_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"7dfd9b8a9038d0c6d84532cfdd58c0318d9fd8830fd7a88e28882e95dfaf5b9a": {
 		functionName: "uploadPaymentConfirmation_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"8767bfd9320661301dc64820244964fafab99f56bcc7f64b96ee5146cce20186": {
+		functionName: "correctApplicationName_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"8822e6aa5afc9ef8a0275f464bef174b9273dd274d0ef1ea1c5de2610cd2b22d": {
 		functionName: "getInvestorPortal_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"885181fe3b086b0f46244cb9be6f05579300e161ece7df8ff02f0ceef13bea09": {
+		functionName: "resendOpenApplication_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"89f029f4fc21ed092423cd54f44fb61078423691288a3a89663a6e0973cd86ea": {
 		functionName: "adminLogin_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"8acc2f3218a257c002ac35716f9c2c1832221b0d10019f6f513741967c6a6d18": {
+		functionName: "sendLeadAccountReady_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"8b04ddee08d00402f35af241b8797321407d2743498150ff1167939f742f711c": {
 		functionName: "listMyNotifications_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"8c7911f30c85642463095920643ee01fcbb4a16dc6cd93dc083a0567fd13664f": {
+		functionName: "listCallRequests_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"8f2bb3bdd3e9a32bf9d20870c5b92b09afddb820fe7293f95701022b9848bc75": {
 		functionName: "submitApplication_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"9250ae266a8168b617bfe605d0005b52a9c83a3b170f17d0cebf9eaf306ae865": {
+		functionName: "previewAdvisorInboxMail_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"9263d8ad0b61f43fcc27b89a846169de1e015ab7414b61f090ba82a0b0268104": {
+		functionName: "sendPortalAccess_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"92dbf978a2824fe4a013cc00a7ec654ec7e24395d28aa1c2c250caa9549f51d0": {
+		functionName: "sendLeadFollowup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"9ea02745c823c155631c788fcc14e5f5936d228a7dbbe43430afa90effa7b78f": {
+		functionName: "setDeskSwitch_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"a1d7ac3394c7cf21e5123b186412df53214aea42f0c665a9437b989c15ea8a03": {
 		functionName: "listCrmLeads_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"a8998c17f1ea6f140328073f563b2f0a5ef2cb089967a60d7c86d184db8a102c": {
+		functionName: "getInboxFiles_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"adcbca43e56dbbae11c96adf856861fa5bc00e25f0f7449583c4ec9b411e38d6": {
 		functionName: "deleteAdvisor_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"aef8e5bd630cc14145e8469350651fae3c853516542b65e9a334805236d51d09": {
+		functionName: "removeIntroOpen_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"af558c2aa2107616d7bc03aaffe0e020099969d0162152e62bb0e04f9275cf50": {
+		functionName: "previewAdvisorInvoice_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"b25b377bbe84560eb593fbb5638c0ff57420f7ddbbbeeb63af4a612ed54f4e5a": {
+		functionName: "listInvoiceMail_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"b2881417947e61e99c2b5de742c42c356c879b083e1d271c4804180ae98783db": {
+		functionName: "getPerfexSetup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"b3959fbc3df3dde70ad65b6788b1c8e961399b750e601b0810fe7f2774f4b898": {
+		functionName: "listManualCdClients_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"b4bb17053cd6b2b3fc9cac2233e23319756e59640701b35ef44d2523555a73ff": {
+		functionName: "sendLeadCdars_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"b778199f0067dc3af0626a35537d9640eabb3a694e5f097e062cd440c74c2c03": {
 		functionName: "adminLogout_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"bd42874122b774b9799907ef7463290fe18e2f9d152049db90370033e179e076": {
+		functionName: "listSmtpUsers_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"bd6078a16a27d37284969ff6fdbb85e565608b225b79da5f7e5edee1af8cc404": {
 		functionName: "approveInvoice_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"be53b2628abbad2d5bf831bbb6156af68ccb69338b6750eaa7b194b534d22dd9": {
 		functionName: "syncMailStatuses_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"be572942eeb298238365c54abae7a3b9a7377c3f9af2e62338f4a18ac7ca30c6": {
 		functionName: "approvePayment_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"c22e4f32fb4962874ec7588e1e0ddec4eddb22eaa12f9f6151d706503efd2f50": {
 		functionName: "saveAdvisor_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"c3f8a6da60dcb3df3a47e5148f96dd82370f1c62818692ef56fdea11a2830584": {
+		functionName: "approveEmailedPayment_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"c50efd40f7ae5cda51cd811e78d0e181402c25d11e95d42ed97f5803896f8074": {
 		functionName: "signInAsClient_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"c5b4faa5ec40ef3d442119970bc2be2e42d1d2e44b85aec4c24c7c7f9ef7fb14": {
+		functionName: "updateActiveCdReferences_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"c5c9d049dccd64af0daf3d983c8047180896428a4ff5d261c916faf284d93ba9": {
+		functionName: "sendAdvisorInboxMail_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"cd1fbe67fd52ea928df985cb29f4a0ad9e2a1ba0b044e5e598e5be1cbb04b220": {
 		functionName: "saveCdTerms_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"cf1226c9b5b8eb68a550e08638c361b644af006d5ddc2c83c6731dc012760e1a": {
+		functionName: "createManualPortalLogin_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"cf584113c64ade6ba51719c7ce0dd520df620da9f8aa0d02f6322274c322bcba": {
+		functionName: "importCrmLeads_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"d1ae43cae6d0be2d1f69d39a6ad79c690664eebd84c9b6bfd72617c644ea6513": {
 		functionName: "getInvestorSession_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"d4250d8ea37b0b6b6cc32aa247924d01849410ab372bc6eae17665d3df82d42e": {
 		functionName: "sendLeadApplication_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"d9112833899f17f4dd953347220d3e51762d2cec1c068e6d92b2c6e43d5f04bd": {
+		functionName: "sendApplicationApproved_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"daa575a09340696267229de98f71ecdc9895b1c63a7103e43f5f14c755a1618b": {
+		functionName: "saveTelegramSetup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"dad5363c14e3ca29979224dc0d16e3ef56421e519acd6e0e9497b1d4f0d3bf33": {
+		functionName: "sendLeadExclusiveApplication_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"dd2a8c89ce3736258bb458077f853a2565c444665a699be34aede0a82db3cbaf": {
 		functionName: "setApplicationStatus_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"e0e92419b6618906501186bafc28771b34f8680afa33934f1ff016cac9b3f312": {
+		functionName: "getCallSchedule_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"e1ff73556f06d79778b8882fc02e140e3b6713291bdfd9d6bb650ec1ff6120f8": {
+		functionName: "sendActiveCdUpdate_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"e2dc063adb51a7177439daaac8be7c210676e7efa4a93119fd01a5188918378c": {
+		functionName: "sendManualPortalLogin_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"e79aab6a9c5d4179f7a176a6a650c1161fe7e7439ce653697dcfba8240b8006e": {
 		functionName: "getAdminSession_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"e7d636636dc82c29558eb161011e78a0c993c313f396b7945fbd947e74255a10": {
 		functionName: "submitFunding_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"ea4f60a01a023ec8cd6db20b195514b2ab1f80974d6ac0d3302fc7b691665a83": {
 		functionName: "getLeadInvite_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"ec97faa2c329d0a67ef12ce8115a341fc061a20d53c7f89895632f3021115608": {
+		functionName: "savePerfexSetup_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"ee003861b047b91ee67e179dcf45f7b012ac8aa850190d1926030335e24c60da": {
+		functionName: "getBrokeredOffers_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"ee8e8a5221684f3aba813cef1d19d81439c36ee291d107c3a53981071ab1abd8": {
+		functionName: "saveExistingActiveCd_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"f195b02f50fe157292ac469f99099568533a3625e1aaf8ce79b04104d10d90a5": {
+		functionName: "sendLeadWealth_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"f21350df22274c68ddc318d608482e5f8a67e5ed40fdd710217534b17d75f2df": {
+		functionName: "listIntroOpens_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"f2dd9ee046fdb45c5b76616c91f42614c20d79cc197d332c6ea08e8fb5a76131": {
+		functionName: "submitWealthApplication_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"f641d1c99cc6ee279bcb067cb8c74718acefa057d15b672991d82fc5e8f3f2c8": {
+		functionName: "previewCrmLeadImport_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"f94a8ebc5bad22f8bcb88dc8367736a996b8ff56555a7bbf8e259c1fbbb8cf84": {
+		functionName: "sendPaymentReceipt_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"fcde75496a4a883be99631cbde15fcf5e2c6609cc6764c5351fe6366e3922405": {
 		functionName: "listFundings_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"fda24d7d0deb5417bc72108d5e41e98514b476e96c0d11e8565d97119ea3edb4": {
+		functionName: "getCdarsRates_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	},
 	"fe12b8e84d6c20adda97886a656f77d13598a1a522761d051162002f72576797": {
 		functionName: "savePromo_createServerFn_handler",
-		importer: () => import("./admin.functions-C6LS9On_.mjs")
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
+	},
+	"fe94af0d0d225d76323e31e3fdd63bb2971c6f519b7dd02a633af0e0ec58cf34": {
+		functionName: "markInboxMessageRead_createServerFn_handler",
+		importer: () => import("./admin.functions-CiHjqPS_.mjs")
 	}
 };
 async function getServerFnById(id, access) {
@@ -1787,7 +2083,7 @@ var getBaseManifest = getProdBaseManifest;
 var createEarlyHintsForRequest = createEarlyHintsCollector;
 async function loadEntries() {
 	const [routerEntry, startEntry, pluginAdapters] = await Promise.all([
-		import("./router-BgWJKDCs.mjs").then((n) => n.t),
+		import("./router-DCvlaZMU.mjs").then((n) => n.t),
 		import("./start-5Z2QO8AU.mjs"),
 		import("./empty-plugin-adapters-D9UWiqvJ.mjs")
 	]);

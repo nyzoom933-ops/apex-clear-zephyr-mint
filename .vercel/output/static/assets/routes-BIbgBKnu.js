@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-CznXPbDH.js";var t=e();function n(){return(0,t.jsx)(`div`,{className:`fixed inset-0 z-50 bg-white`})}export{n as component};

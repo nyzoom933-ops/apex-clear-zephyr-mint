@@ -6,7 +6,7 @@ import type { Sql } from "@/lib/db";
 import { isWorkspacePreview } from "@/lib/env.server";
 import type { MailFile, MailStep } from "@/lib/mail.server";
 import type { LeadCopy, ApplicationCopy } from "@/lib/email-templates";
-import { normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors, EMAIL_COLOR_FIELDS, type EmailColors } from "@/lib/email-templates";
+import { normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors, normalizeTrustBlocks, EMAIL_COLOR_FIELDS, type EmailColors } from "@/lib/email-templates";
 import { dollarInputError, formatBonus, matchTier, parseDollarAmount, PROMO_MINIMUM, promoMonths, type PromoOffer, type PromoTier } from "@/lib/promo";
 import { cdarsAmountError, cdarsRatesReady, CDARS_TERMS, normalizeCdarsRates, type CdarsRate } from "@/lib/cdars";
 import { resolveInvoiceBilling, type InvoiceBilling } from "@/lib/invoice-billing";
@@ -1212,13 +1212,14 @@ export const getEmailStyles = createServerFn({ method: "GET" }).handler(async ()
 });
 
 export const saveEmailStyles = createServerFn({ method: "POST" })
-  .validator((input: { advisor?: string; transactional?: string; font?: string; buttonText?: string; headerText?: string; colors?: Partial<EmailColors> }) => ({
+  .validator((input: { advisor?: string; transactional?: string; font?: string; buttonText?: string; headerText?: string; colors?: Partial<EmailColors>; trust?: unknown }) => ({
     advisor: normalizeEmailStyle(input.advisor),
     transactional: normalizeEmailStyle(input.transactional),
     font: normalizeEmailFont(input.font),
     buttonText: normalizeEmailHex(input.buttonText),
     headerText: normalizeEmailHex(input.headerText),
     colors: normalizeEmailColors(input.colors),
+    trust: normalizeTrustBlocks(input.trust),
   }))
   .handler(async ({ data }) => {
     await requireAdmin();
@@ -1257,6 +1258,10 @@ export const saveEmailStyles = createServerFn({ method: "POST" })
         on conflict (key) do update set value = excluded.value
       `;
     }
+    await sql`
+      insert into site_settings (key, value) values ('trust_blocks', ${JSON.stringify(data.trust)})
+      on conflict (key) do update set value = excluded.value
+    `;
     return { ...data, colors: { ...data.colors, font: data.font, buttonText: data.buttonText, headerText: data.headerText } };
   });
 
@@ -2408,6 +2413,7 @@ export const sendLeadExclusive = createServerFn({ method: "POST" })
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
     const { exclusiveLetter } = await import("@/lib/email-templates");
+    const { readEmailStyles } = await import("@/lib/mail.server");
     const sql = await getSql();
     await sql`alter table advisors add column if not exists role text not null default ''`;
     await sql`alter table advisors add column if not exists personal_phone text not null default ''`;
@@ -2437,6 +2443,7 @@ export const sendLeadExclusive = createServerFn({ method: "POST" })
       copy: data.copy,
       months: data.rateMonths,
       fdicStyle: data.fdicStyle,
+      trustCopy: (await readEmailStyles(sql)).trust,
     });
     await sendStep(sql, {
       step: data.fdicStyle === "standard" ? "lead_exclusive_fdic" : "lead_exclusive",
@@ -2839,6 +2846,7 @@ export const sendLeadPromoReminder = createServerFn({ method: "POST" })
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
     const { promoReminderLetter } = await import("@/lib/email-templates");
+    const { readEmailStyles } = await import("@/lib/mail.server");
     const sql = await getSql();
     await sql`alter table advisors add column if not exists role text not null default ''`;
     await sql`alter table advisors add column if not exists personal_phone text not null default ''`;
@@ -2877,6 +2885,7 @@ export const sendLeadPromoReminder = createServerFn({ method: "POST" })
       copy: data.copy,
       promoCode,
       link,
+      trustCopy: (await readEmailStyles(sql)).trust,
     });
     await sendStep(sql, {
       step: "lead_promo_reminder",
