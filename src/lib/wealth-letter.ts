@@ -154,9 +154,8 @@ export function wealthIntroLetter(input: {
   ];
   const trustRows = [trustItems.slice(0, 2), trustItems.slice(2)];
   const trustPair = (pair: typeof trustItems) => {
-    const heads = pair.map(([title]) => `<td width="50%" valign="top" align="left" style="width:50%; padding:8px 12px 0 12px; background:#f7fbfe; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:17px; font-weight:700; color:#12315c; text-align:left;">${escapeHtml(title)}</td>`).join("");
-    const bodies = pair.map(([, body]) => `<td width="50%" valign="top" align="left" style="width:50%; padding:6px 12px 8px 12px; background:#f7fbfe; border-bottom:3px solid #006fcf; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:16px; color:#3d3d3d; text-align:left;">${escapeHtml(body)}</td>`).join("");
-    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px 0; border-collapse:separate; border-spacing:8px 0;"><tr>${heads}</tr><tr>${bodies}</tr></table>`;
+    const cardsHtml = pair.map(([title, body]) => `<td class="stack" width="50%" valign="top" align="left" style="width:50%; padding:16px 14px; background:#ffffff; border:1px solid #d6e4ef; border-bottom:3px solid #006fcf; font-family:Arial, Helvetica, sans-serif; text-align:left;"><p style="margin:0; font-size:14px; line-height:17px; font-weight:700; color:#12315c;">${escapeHtml(title)}</p><p style="margin:6px 0 0 0; font-size:12px; line-height:16px; color:#3d3d3d;">${escapeHtml(body)}</p></td>`).join("");
+    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px 0; border-collapse:separate; border-spacing:8px 0;"><tr>${cardsHtml}</tr></table>`;
   };
   const trust = {
     html: trustRows.map(trustPair).join(""),
