@@ -162,8 +162,19 @@ export function wealthIntroLetter(input: {
     text: trustItems.map(([title, body]) => `${title}\n${body}`).join("\n\n"),
   };
   const contactHref = input.callLink?.trim() || "";
-  const contact = contactHref
-    ? `<a href="${escapeHtml(contactHref)}" style="display:inline-block; border:1px solid #12315c; color:#12315c; font-family:Arial, Helvetica, sans-serif; font-size:12px; font-weight:700; letter-spacing:0.6px; text-decoration:none; padding:10px 14px;">CONTACT</a>`
+  const companyPhone = input.companyPhone?.trim() || "";
+  const callNumber = companyPhone || phone;
+  const tel = callNumber.replace(/[^\d+]/g, "");
+  const mail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? `mailto:${email}` : "";
+  const icon = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#12315c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:6px;">${paths}</svg>`;
+  const action = (href: string, label: string, glyph: string) => `<a href="${escapeHtml(href)}" style="display:inline-block; border:1px solid #12315c; color:#12315c; font-family:Arial, Helvetica, sans-serif; font-size:12px; font-weight:700; letter-spacing:0.4px; line-height:16px; text-decoration:none; padding:10px 12px; background:#ffffff;">${glyph}${escapeHtml(label)}</a>`;
+  const actions = [
+    tel ? action(`tel:${tel}`, `Call ${callNumber}`, icon(`<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.35 1.9.66 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.31 1.85.53 2.81.66A2 2 0 0 1 22 16.92z"/>`)) : "",
+    contactHref ? action(contactHref, "Call back", icon(`<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>`)) : "",
+    mail ? action(mail, "Email", icon(`<path d="M4 4h16v16H4z"/><path d="m22 6-10 7L2 6"/>`)) : "",
+  ].filter(Boolean);
+  const contact = actions.length
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>${actions.map((item) => `<td class="stack" style="padding:0 8px 8px 0;">${item}</td>`).join("")}</tr></table>`
     : "";
   const text = [
     `Dear ${name},`,
@@ -172,7 +183,9 @@ export function wealthIntroLetter(input: {
     cards.map((card) => `${card.offer.bank} ${card.offer.term} ${card.offer.apy} APY`).join("\n"),
     trust.text,
     input.link ? `Apply\n${input.link}` : "",
-    input.callLink ? `Request a call\n${input.callLink}` : "",
+    tel ? `Call ${callNumber}` : "",
+    contactHref ? `Call back\n${contactHref}` : "",
+    mail ? `Email ${email}` : "",
     "Best regards,",
     advisorName,
     role,
