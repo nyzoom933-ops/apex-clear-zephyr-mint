@@ -1,4 +1,4 @@
-import { amountRange, formatBonus, parseApy, type PromoOffer } from "@/lib/promo";
+import { type PromoOffer } from "@/lib/promo";
 
 export type WealthOffer = {
   id: string;
@@ -44,43 +44,6 @@ export function normalizeBrokeredOffers(value: unknown, fallback = true): Wealth
   const unique = offers.filter((offer, index) => offers.findIndex((item) => item.id === offer.id) === index).slice(0, 12);
   if (!unique.length && fallback) return WEALTH_OFFERS;
   return unique;
-}
-
-function bonusTable(terms: { months: number; apy: string }[], offer?: PromoOffer | null) {
-  const tiers = offer?.tiers || [];
-  if (!tiers.length || !terms.length) return { html: "", text: "" };
-  const total = (apy: string, bonus: number) => {
-    const final = parseApy(apy) * 100 + bonus;
-    const digits = Math.round(final * 1000) % 10 === 0 ? 2 : 3;
-    return `${final.toFixed(digits)}%`;
-  };
-  const rows = tiers.map((tier, index) => {
-    const shown = terms.filter((term) => tier.months.includes(term.months)).map((term) => total(term.apy, tier.bonusPercent));
-    const unique = [...new Set(shown)];
-    const cell = unique.length ? unique.join(" / ") : "—";
-    const last = index === tiers.length - 1;
-    const background = last ? "#e7f3fb" : index % 2 ? "#f7fbfe" : "#ffffff";
-    return `<tr>
-      <td style="padding:11px 14px; background:${background}; ${last ? "font-weight:700;" : "border-bottom:1px solid #d6e4ef;"}">${escapeHtml(amountRange(tier))}</td>
-      <td align="center" style="padding:11px 14px; background:${background}; ${last ? "font-weight:700;" : "border-bottom:1px solid #d6e4ef;"}">${escapeHtml(formatBonus(tier.bonusPercent))}</td>
-      <td align="center" style="padding:11px 14px; background:${background}; color:#006fcf; font-weight:700; ${last ? "" : "border-bottom:1px solid #d6e4ef;"}">${escapeHtml(cell)}</td>
-    </tr>`;
-  }).join("");
-  const text = tiers.map((tier) => {
-    const shown = terms.filter((term) => tier.months.includes(term.months)).map((term) => `${total(term.apy, tier.bonusPercent)} (${term.months}-month)`);
-    return `${amountRange(tier)} · ${formatBonus(tier.bonusPercent)} · ${shown.join(", ") || "—"}`;
-  }).join("\n");
-  const html = `<p style="margin:0 0 8px 0; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:700; color:#12315c;">Promotional bonus rates</p>
-    <p style="margin:0 0 12px 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:19px; color:#5a6a7a;">These bonuses apply to our promotional certificate terms, based on the qualifying deposit.</p>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #d6e4ef;">
-      <tr>
-        <td style="background:#12315c; color:#ffffff; padding:10px 14px; font-size:11px; font-weight:700;">Qualifying Deposit</td>
-        <td align="center" style="background:#12315c; color:#ffffff; padding:10px 14px; font-size:11px; font-weight:700;">Additional Bonus</td>
-        <td align="center" style="background:#12315c; color:#ffffff; padding:10px 14px; font-size:11px; font-weight:700;">Total Promotional APY</td>
-      </tr>
-      ${rows}
-    </table>`;
-  return { html, text };
 }
 
 type WealthAdvisor = {
@@ -163,7 +126,6 @@ export function wealthIntroLetter(input: {
   const shown = rateDate();
   const offers = input.offers?.length ? input.offers : WEALTH_OFFERS;
   const cards = offers.map((offer) => ({ offer, href: offerLink(input.link || "", offer.id) }));
-  const bonus = bonusTable(input.terms || [], input.promo);
   const rows: string[] = [];
   const perRow = cards.length === 3 ? 3 : 2;
   for (let index = 0; index < cards.length; index += perRow) {
@@ -184,17 +146,22 @@ export function wealthIntroLetter(input: {
   ]
     .map((item) => `<tr><td style="padding:3px 8px 3px 0; color:#006fcf; font-size:14px;">✓</td><td style="padding:3px 0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px; color:#3d3d3d;">${item}</td></tr>`)
     .join("");
-  const reasons = [
+  const trustItems = [
     ["Direct Access", "Clear points of contact when decisions need attention."],
     ["Integrated View", "Banking, investing and planning considered together."],
     ["Ongoing Review", "Strategies revisited as markets and priorities evolve."],
     ["Generational Focus", "Support for preserving and transitioning wealth over time."],
   ];
-  const reasonCell = (title: string, body: string, shaded: boolean) => `<td class="stack" width="50%" valign="top" style="width:50%; background:${shaded ? "#f7fbfe" : "#ffffff"}; border:1px solid #d6e4ef; padding:16px 18px; font-family:Arial, Helvetica, sans-serif;">
-        <p style="margin:0; font-size:14px; line-height:18px; font-weight:700; color:#12315c;">${title}</p>
-        <p style="margin:6px 0 0 0; font-size:13px; line-height:18px; color:#3d3d3d;">${body}</p>
-      </td>`;
-  const reasonRows = [reasons.slice(0, 2), reasons.slice(2)].map((pair, row) => `<tr>${pair.map(([title, body], column) => reasonCell(title, body, (row + column) % 2 === 0)).join("")}</tr>`).join("");
+  const trustRows = [trustItems.slice(0, 2), trustItems.slice(2)];
+  const trustPair = (pair: typeof trustItems) => {
+    const heads = pair.map(([title]) => `<td width="50%" valign="top" align="left" style="width:50%; padding:8px 12px 0 12px; background:#f7fbfe; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:17px; font-weight:700; color:#12315c; text-align:left;">${escapeHtml(title)}</td>`).join("");
+    const bodies = pair.map(([, body]) => `<td width="50%" valign="top" align="left" style="width:50%; padding:6px 12px 8px 12px; background:#f7fbfe; border-bottom:3px solid #006fcf; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:16px; color:#3d3d3d; text-align:left;">${escapeHtml(body)}</td>`).join("");
+    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px 0; border-collapse:separate; border-spacing:8px 0;"><tr>${heads}</tr><tr>${bodies}</tr></table>`;
+  };
+  const trust = {
+    html: trustRows.map(trustPair).join(""),
+    text: trustItems.map(([title, body]) => `${title}\n${body}`).join("\n\n"),
+  };
   const contactHref = input.callLink?.trim() || "";
   const contact = contactHref
     ? `<a href="${escapeHtml(contactHref)}" style="display:inline-block; border:1px solid #12315c; color:#12315c; font-family:Arial, Helvetica, sans-serif; font-size:12px; font-weight:700; letter-spacing:0.6px; text-decoration:none; padding:10px 14px;">CONTACT</a>`
@@ -204,7 +171,7 @@ export function wealthIntroLetter(input: {
     `${company} extends its warm regards and appreciation following your recent consultation with ${article(company)} ${company} financial advisor.`,
     "This week's brokered CD rates",
     cards.map((card) => `${card.offer.bank} ${card.offer.term} ${card.offer.apy} APY`).join("\n"),
-    bonus.text,
+    trust.text,
     input.link ? `Apply\n${input.link}` : "",
     input.callLink ? `Request a call\n${input.callLink}` : "",
     "Best regards,",
@@ -286,22 +253,29 @@ export function wealthIntroLetter(input: {
           <p style="margin:4px 0 14px 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; color:#5a6a7a;">Rates shown as provided · ${escapeHtml(shown)}</p>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows.join("")}</table>
         </td></tr>
-        ${bonus.html ? `<tr><td style="padding:18px 32px 8px 32px; background:#ffffff;">${bonus.html}</td></tr>` : ""}
         <tr><td style="padding:18px 32px 8px 32px;">
           <p style="margin:0 0 8px 0; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:700; color:#12315c;">Why invest through ${escapeHtml(company)}?</p>
           <table role="presentation" cellspacing="0" cellpadding="0" border="0">${checks}</table>
           <p style="margin:12px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:11px; line-height:16px; color:#5a6a7a;">Rates are subject to change. APY = Annual Percentage Yield. Confirm current availability, rate and terms with ${escapeHtml(company)} before opening. FDIC insurance is subject to applicable ownership categories and limits.</p>
         </td></tr>
-        <tr><td style="padding:8px 32px 8px 32px;">
-          <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:700; color:#12315c;">CD Deposit Solutions</p>
-          <p style="margin:4px 0 0 0; font-size:13px; line-height:19px; color:#5a6a7a;">Explore competitive rates and flexible terms designed to help you grow your cash with confidence.</p>
-          <p style="margin:8px 0 0 0; font-size:13px; line-height:20px; color:#3d3d3d;">✓ Terms from 6 to 60 months<br>✓ Competitive fixed rates<br>✓ Eligible for FDIC coverage</p>
-          <p style="margin:16px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:700; color:#12315c;">Fixed Income Solutions</p>
-          <p style="margin:4px 0 0 0; font-size:13px; line-height:19px; color:#5a6a7a;">Build a resilient, income-generating portfolio across a broad range of fixed income investments — from government bonds to corporate bonds and certificates of deposit.</p>
+        <tr><td style="padding:8px 24px 8px 24px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate; border-spacing:8px 0;">
+            <tr>
+              <td class="stack" width="50%" valign="top" style="width:50%; background:#f7fbfe; border-bottom:3px solid #006fcf; padding:16px 14px; font-family:Arial, Helvetica, sans-serif;">
+                <p style="margin:0; font-size:16px; line-height:20px; font-weight:700; color:#12315c;">CD Deposit Solutions</p>
+                <p style="margin:6px 0 0 0; font-size:13px; line-height:19px; color:#5a6a7a;">Explore competitive rates and flexible terms designed to help you grow your cash with confidence.</p>
+                <p style="margin:8px 0 0 0; font-size:13px; line-height:20px; color:#3d3d3d;">✓ Terms from 6 to 60 months<br>✓ Competitive fixed rates<br>✓ Eligible for FDIC coverage</p>
+              </td>
+              <td class="stack" width="50%" valign="top" style="width:50%; background:#ffffff; border:1px solid #d6e4ef; border-bottom:3px solid #12315c; padding:16px 14px; font-family:Arial, Helvetica, sans-serif;">
+                <p style="margin:0; font-size:16px; line-height:20px; font-weight:700; color:#12315c;">Fixed Income Solutions</p>
+                <p style="margin:6px 0 0 0; font-size:13px; line-height:19px; color:#5a6a7a;">Build a resilient, income-generating portfolio across a broad range of fixed income investments — from government bonds to corporate bonds and certificates of deposit.</p>
+              </td>
+            </tr>
+          </table>
         </td></tr>
-        <tr><td style="padding:18px 32px 8px 32px;">
+        <tr><td style="padding:18px 24px 8px 24px;">
           <p style="margin:0 0 10px 0; font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:700; color:#12315c;">Why clients choose ${escapeHtml(company)}</p>
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;">${reasonRows}</table>
+          ${trust.html}
         </td></tr>
         <tr><td style="padding:8px 32px 18px 32px;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f7fbfe;">

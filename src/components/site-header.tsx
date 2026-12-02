@@ -30,7 +30,12 @@ export function useBrand() {
   return useContext(BrandContext);
 }
 
-export function BrandProvider({ children }: { children: ReactNode }) {
+export function themeCss(theme: Pick<SiteBrand, "colorAction" | "colorActionText" | "colorHeading" | "colorText" | "colorLabel" | "colorBorder" | "colorBackground">) {
+  const color = (value: string | undefined, fallback: string) => (/^#[0-9a-fA-F]{6}$/.test(value || "") ? value!.toLowerCase() : fallback);
+  return `:root{--color-action:${color(theme.colorAction, DEFAULT_THEME.colorAction)};--color-on-primary:${color(theme.colorActionText, DEFAULT_THEME.colorActionText)};--color-heading:${color(theme.colorHeading, DEFAULT_THEME.colorHeading)};--color-fg:${color(theme.colorText, DEFAULT_THEME.colorText)};--color-primary:${color(theme.colorLabel, DEFAULT_THEME.colorLabel)};--color-border:${color(theme.colorBorder, DEFAULT_THEME.colorBorder)};--color-bg:${color(theme.colorBackground, DEFAULT_THEME.colorBackground)}}`;
+}
+
+export function BrandProvider({ children, initialTheme }: { children: ReactNode; initialTheme?: typeof DEFAULT_THEME }) {
   const [brand, setBrand] = useState<SiteBrand>({
     logo: null,
     favicon: null,
@@ -48,6 +53,7 @@ export function BrandProvider({ children }: { children: ReactNode }) {
     lastBackupAt: "",
     publicDomain: "",
     ...DEFAULT_THEME,
+    ...initialTheme,
     pageBackground: null,
   });
   const [ready, setReady] = useState(false);

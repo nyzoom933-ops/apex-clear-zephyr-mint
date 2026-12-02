@@ -913,6 +913,25 @@ async function publishSocialCard(dataUrl: string | null) {
   }
 }
 
+export const getSiteTheme = createServerFn({ method: "GET" }).handler(async () => {
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  const rows = await sql<{ key: string; value: string }>`
+    select key, value from site_settings where key in ('color_action', 'color_action_text', 'color_heading', 'color_text', 'color_label', 'color_border', 'color_background')
+  `;
+  const theme = { ...DEFAULT_THEME };
+  for (const row of rows) {
+    if (row.key === "color_action") theme.colorAction = readHex(row.value, DEFAULT_THEME.colorAction);
+    if (row.key === "color_action_text") theme.colorActionText = readHex(row.value, DEFAULT_THEME.colorActionText);
+    if (row.key === "color_heading") theme.colorHeading = readHex(row.value, DEFAULT_THEME.colorHeading);
+    if (row.key === "color_text") theme.colorText = readHex(row.value, DEFAULT_THEME.colorText);
+    if (row.key === "color_label") theme.colorLabel = readHex(row.value, DEFAULT_THEME.colorLabel);
+    if (row.key === "color_border") theme.colorBorder = readHex(row.value, DEFAULT_THEME.colorBorder);
+    if (row.key === "color_background") theme.colorBackground = readHex(row.value, DEFAULT_THEME.colorBackground);
+  }
+  return theme;
+});
+
 export const getSiteBrand = createServerFn({ method: "GET" }).handler(async (): Promise<SiteBrand> => {
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
@@ -2319,7 +2338,7 @@ export const sendLeadIntro = createServerFn({ method: "POST" })
   });
 
 export const sendLeadExtension = createServerFn({ method: "POST" })
-  .validator((input: { advisorId: string; name: string; email: string; copy?: import("@/lib/email-templates").ExtensionCopy | null }) => {
+  .validator((input: { advisorId: string; name: string; email: string; copy?: import("@/lib/email-templates").ExtensionCopy | null; promoCode?: string }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
     const email = input.email.trim().toLowerCase();
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
@@ -2329,21 +2348,22 @@ export const sendLeadExtension = createServerFn({ method: "POST" })
     const copy = input.copy
       ? {
           subject: clip(input.copy.subject, 160),
-          announce: clip(input.copy.announce, 800),
-          base: clip(input.copy.base, 500),
-          flexibility: clip(input.copy.flexibility, 500),
+          announce: clip(input.copy.announce, 900),
+          base: clip(input.copy.base, 900),
+          flexibility: clip(input.copy.flexibility, 900),
           opportunity: clip(input.copy.opportunity, 500),
           contact: clip(input.copy.contact, 600),
-          urgency: clip(input.copy.urgency, 500),
-          closing: clip(input.copy.closing, 240),
+          urgency: clip(input.copy.urgency, 900),
+          closing: clip(input.copy.closing, 1200),
         }
       : null;
-    return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input) };
+    const promoCode = (input.promoCode || "").trim().toUpperCase();
+    return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input), promoCode };
   })
   .handler(async ({ data }) => {
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
-    const { extensionLetter } = await import("@/lib/email-templates");
+    const { extensionLetter, makePromoCode } = await import("@/lib/email-templates");
     const sql = await getSql();
     await sql`alter table advisors add column if not exists role text not null default ''`;
     await sql`alter table advisors add column if not exists personal_phone text not null default ''`;
@@ -2353,14 +2373,31 @@ export const sendLeadExtension = createServerFn({ method: "POST" })
     const advisor = { ...found, personalPhone: found.personal_phone };
     if (!advisor.mailbox.trim()) throw new Error("Add this advisor's verified mailbox on the Advisors tab.");
     const settings = await sql<{ key: string; value: string }>`select key, value from site_settings where key in ('email_logo', 'public_domain', 'company_phone')`;
+    const origin = settings.find((row) => row.key === "public_domain")?.value || "";
+    if (!/^https?:\/\//i.test(origin.trim())) throw new Error("Set the public domain in Settings before sending this email.");
+    await ensureCrmLeads(sql);
+    const stored = await sql<{ process: string }>`
+      select case when process = 'portal' then 'portal' else 'assisted' end as process
+      from crm_leads
+      where lower(email) = ${data.email}
+      order by received_at desc
+      limit 1
+    `;
+    const process = stored[0]?.process === "portal" ? "portal" as const : "assisted" as const;
+    const promoCode = /^CD(?!PROMO$)[A-Z2-9]{6}$/.test((data.promoCode || "").toUpperCase()) ? data.promoCode.toUpperCase() : makePromoCode();
+    const { createLeadInvite, inviteApplicationUrl } = await import("@/lib/lead-invites.server");
+    const token = await createLeadInvite(sql, { email: data.email, name: data.name, months: 0, promoCode, kind: "promo", process, advisor });
+    const link = inviteApplicationUrl(origin, token);
     const letter = extensionLetter({
       leadName: data.name,
       company: await readCompanyName(sql),
       advisor,
       logo: settings.find((row) => row.key === "email_logo")?.value || null,
-      portalUrl: settings.find((row) => row.key === "public_domain")?.value || "",
+      portalUrl: origin,
       companyPhone: settings.find((row) => row.key === "company_phone")?.value || "",
       copy: data.copy,
+      link,
+      promoCode,
     });
     await sendStep(sql, {
       step: "lead_extension",
@@ -2754,7 +2791,7 @@ export const sendLeadFollowup = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
-    const { followupLetter } = await import("@/lib/email-templates");
+    const { followupLetter, makePromoCode } = await import("@/lib/email-templates");
     const sql = await getSql();
     await sql`alter table advisors add column if not exists role text not null default ''`;
     await sql`alter table advisors add column if not exists personal_phone text not null default ''`;
@@ -2779,7 +2816,8 @@ export const sendLeadFollowup = createServerFn({ method: "POST" })
       limit 1
     `;
     const process = stored[0]?.process === "portal" ? "portal" as const : "assisted" as const;
-    const promoCode = data.copy?.promoCode || `CD${randomBytes(3).toString("hex").toUpperCase()}`;
+    const supplied = (data.copy?.promoCode || "").trim().toUpperCase();
+    const promoCode = /^CD(?!PROMO$)[A-Z2-9]{6}$/.test(supplied) ? supplied : makePromoCode();
     const { createLeadInvite, inviteApplicationUrl } = await import("@/lib/lead-invites.server");
     const token = await createLeadInvite(sql, { email: data.email, name: data.name, months: 0, promoCode, kind: "promo", process, advisor });
     const link = inviteApplicationUrl(origin, token);
@@ -2845,7 +2883,7 @@ export const sendLeadPromoReminder = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
-    const { promoReminderLetter } = await import("@/lib/email-templates");
+    const { promoReminderLetter, makePromoCode } = await import("@/lib/email-templates");
     const { readEmailStyles } = await import("@/lib/mail.server");
     const sql = await getSql();
     await sql`alter table advisors add column if not exists role text not null default ''`;
@@ -2871,7 +2909,8 @@ export const sendLeadPromoReminder = createServerFn({ method: "POST" })
       limit 1
     `;
     const process = stored[0]?.process === "portal" ? "portal" as const : "assisted" as const;
-    const promoCode = data.copy?.promoCode || `CD${randomBytes(3).toString("hex").toUpperCase()}`;
+    const supplied = (data.copy?.promoCode || "").trim().toUpperCase();
+    const promoCode = /^CD(?!PROMO$)[A-Z2-9]{6}$/.test(supplied) ? supplied : makePromoCode();
     const { createLeadInvite, inviteApplicationUrl } = await import("@/lib/lead-invites.server");
     const token = await createLeadInvite(sql, { email: data.email, name: data.name, months: 0, promoCode, kind: "promo", process, advisor });
     const link = inviteApplicationUrl(origin, token);

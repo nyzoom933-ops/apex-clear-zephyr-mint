@@ -199,7 +199,7 @@ const STEPS: Record<MailStep, StepCopy> = {
   },
   lead_extension: {
     label: "Rate extension",
-    clientSubject: "Our New Account Promotional CD Offer is extended through November 6",
+    clientSubject: "Important Reminder: Current Promotional CD Rates – Limited Time Remaining",
     clientLead: "",
     clientNext: "",
     adminSubject: "Rate extension sent to {{name}}",
@@ -1451,20 +1451,27 @@ export type ExtensionCopy = {
   closing: string;
 };
 
+export function makePromoCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return `CD${Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("")}`;
+}
+
 export function defaultExtensionCopy(): ExtensionCopy {
   return {
-    subject: "Our New Account Promotional CD Offer is extended through November 6",
-    announce: "We are pleased to announce that our New Account Promotional CD Offer has been extended through **Friday, November 6 (the end of this week)**, and we've increased our rates on both our **10-month and 22-month CD terms**!",
-    base: "Both terms now feature a base rate of **4.50% APY**, with additional New Account Promotional Bonuses available based on your deposit amount.",
-    flexibility: "These promotional rates are available on both the 10-month and 22-month terms, giving you the flexibility to choose the maturity period that best fits your financial objectives.",
-    opportunity: "If you've been considering taking advantage of our high-yield CD offerings, this is an excellent opportunity to secure an enhanced rate while our promotion remains available.",
-    contact: "To learn more or get started, simply reply to this email or call the 1-800 number listed below to speak directly with one of our representatives. We would be happy to walk you through the available options and assist with the application process.",
-    urgency: "**With the promotion ending this Friday, November 6, we encourage you to reach out before the end of this week to take advantage of these enhanced rates.**",
-    closing: "We look forward to hearing from you!",
+    subject: "Important Reminder: Current Promotional CD Rates – Limited Time Remaining",
+    announce: "I wanted to reach out with an important reminder regarding our **current Promotional CD Rates.**",
+    base: "We are extending the opportunity through the **end of this week** for clients interested in taking advantage of the current promotional terms. If you are considering moving forward, this would be an ideal time to begin the account-opening process so we can work toward securing the promotional rate while the offer remains available.",
+    flexibility: "**The good news is that you do not necessarily need to have your funds ready to transfer by the end of the week.** If you need additional time to arrange the funding after your account has been established and the promotional rate secured, we can discuss accommodating an extended funding timeframe.",
+    opportunity: "For your convenience, I have included the application information and promotional code below.",
+    contact: "Please make note of the promotional code, as it will be requested during the application process.",
+    urgency: "Once your application has been received and processed, we can proceed with establishing your account and securing the applicable promotional rate, subject to the promotional terms. From there, we can coordinate the funding timeline if you require additional time to arrange your transfer.",
+    closing: "With the promotional opportunity available through the end of this week, I would encourage you to begin the application process at your earliest convenience if you would like to take advantage of the current rates.\n\nIf you have any questions, need assistance completing the application, or would like to discuss additional time for funding, please feel free to reply to this email. We would be happy to work with you to coordinate the next steps.\n\nThank you for your time and consideration. We appreciate the opportunity to assist you.",
   };
 }
 
-export function extensionLetter(input: { leadName: string; company: string; advisor?: MailAdvisor; logo?: string | null; portalUrl?: string; companyPhone?: string; copy?: ExtensionCopy | null }) {
+export function extensionLetter(input: { leadName: string; company: string; advisor?: MailAdvisor; logo?: string | null; portalUrl?: string; companyPhone?: string; copy?: ExtensionCopy | null; link?: string; promoCode?: string }) {
   const company = input.company.trim() || DEFAULT_COMPANY_NAME;
   const name = input.leadName.trim() || "Client";
   const fallback = defaultExtensionCopy();
@@ -1481,8 +1488,17 @@ export function extensionLetter(input: { leadName: string; company: string; advi
   const mark = logo
     ? `<img src="${logo}" alt="${escapeHtml(company)}" height="32" style="display:block;height:32px;width:auto;border:0;">`
     : `<span style="font-family:Arial, Helvetica, sans-serif; font-size:26px; font-weight:700; letter-spacing:1px; color:#ffffff;">${escapeHtml(company)}</span>`;
-  const sign = advisorSignature(input.advisor, company);
+  const sign = advisorSignature(input.advisor, company, { closing: "Best regards" });
   const help = companyHelp(input.companyPhone);
+  const link = input.link?.trim() || "";
+  const promoCode = (input.promoCode || "").trim();
+  const button = link ? mailButton(link, "Click here for application", "8px 0 0") : "";
+  const codeBox = promoCode
+    ? `<p style="margin:18px 0 6px 0; font-size:15px; line-height:23px; font-weight:700;">Promotional Code:</p>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#e7f3fb; border-left:4px solid #006fcf;"><tr><td style="padding:14px 18px;">
+            <p style="margin:0; font-size:22px; font-weight:700; letter-spacing:1px; color:#12315c;">${escapeHtml(promoCode)}</p>
+          </td></tr></table>`
+    : `<p style="margin:18px 0 0 0; font-size:15px; line-height:23px;"><strong>Promotional Code:</strong> Included with this email.</p>`;
   const rows = EXTENSION_RATES.map((row, index) => {
     const last = index === EXTENSION_RATES.length - 1;
     const background = last ? "#e7f3fb" : index % 2 ? "#f7fbfe" : "#ffffff";
@@ -1494,7 +1510,8 @@ export function extensionLetter(input: { leadName: string; company: string; advi
     </tr>`;
   }).join("");
   const paragraph = (value: string) => `<p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">${richText(value)}</p>`;
-  const text = [`Dear ${name},`, stripMarks(announce), stripMarks(base), "New Account Promotional Rates", ...EXTENSION_RATES.map((row) => `${row[0]} · ${row[1]} · ${row[2]}`), stripMarks(flexibility), stripMarks(opportunity), stripMarks(contact), stripMarks(urgency), stripMarks(closing), sign.text, input.companyPhone?.trim() ? `We're here to help. Call ${input.companyPhone.trim()}.` : ""].filter(Boolean).join("\n\n");
+  const blocks = (value: string) => value.split(/\n\n+/).map((part) => part.trim()).filter(Boolean).map(paragraph).join("");
+  const text = [`Dear ${name},`, stripMarks(announce), stripMarks(base), stripMarks(flexibility), "New Account Promotional Rates", ...EXTENSION_RATES.map((row) => `${row[0]} · ${row[1]} · ${row[2]}`), stripMarks(opportunity), "Application Form:", link || "", promoCode ? `Promotional Code: ${promoCode}` : "", stripMarks(contact), stripMarks(urgency), stripMarks(closing), sign.text, input.companyPhone?.trim() ? `We're here to help. Call ${input.companyPhone.trim()}.` : ""].filter(Boolean).join("\n\n");
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1504,18 +1521,19 @@ export function extensionLetter(input: { leadName: string; company: string; advi
   <title>${escapeHtml(subject)}</title>
 </head>
 <body style="margin:0; padding:0; background:#f2f5f8; font-family:Arial, Helvetica, sans-serif; color:#1a1a1a;">
-  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">The New Account Promotional CD Offer is extended through Friday, November 6. 10-month and 22-month CDs now start at 4.50% APY.</div>
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">The current promotional CD rates remain available through the end of this week.</div>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f2f5f8;">
     <tr><td align="center" style="padding:20px 10px;">
       <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="max-width:640px; width:100%; background:#ffffff;">
         <tr><td style="background:#006fcf; padding:16px 32px;">${mark}</td></tr>
         <tr><td style="background:#12315c; height:4px; font-size:0; line-height:0;">&nbsp;</td></tr>
         <tr><td style="padding:28px 36px 8px 36px;">
-          <p style="margin:0 0 4px 0; font-size:13px; letter-spacing:1.2px; text-transform:uppercase; color:#006fcf; font-weight:700;">New account promotional CD</p>
-          <h1 style="margin:0; font-size:26px; line-height:32px; color:#12315c;">Extended through November 6</h1>
+          <p style="margin:0 0 4px 0; font-size:13px; letter-spacing:1.2px; text-transform:uppercase; color:#006fcf; font-weight:700;">Current promotional CD rates</p>
+          <h1 style="margin:0; font-size:26px; line-height:32px; color:#12315c;">Limited time remaining</h1>
           <p style="margin:16px 0 0 0; font-size:15px; line-height:23px;">Dear ${escapeHtml(name)},</p>
           ${paragraph(announce)}
           ${paragraph(base)}
+          ${paragraph(flexibility)}
           <p style="margin:22px 0 10px 0; font-size:18px; font-weight:700; color:#12315c;">New Account Promotional Rates</p>
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #d6e4ef;">
             <tr>
@@ -1525,11 +1543,13 @@ export function extensionLetter(input: { leadName: string; company: string; advi
             </tr>
             ${rows}
           </table>
-          ${paragraph(flexibility)}
           ${paragraph(opportunity)}
+          <p style="margin:18px 0 4px 0; font-size:15px; line-height:23px; font-weight:700;">Application Form:</p>
+          ${button}
+          ${codeBox}
           ${paragraph(contact)}
           ${paragraph(urgency)}
-          ${paragraph(closing)}
+          ${blocks(closing)}
           <div style="margin:12px 0 0 0;">${sign.html}</div>
         </td></tr>
         <tr><td class="help-bar" style="background:#12315c; padding:18px 36px; color:#ffffff;">
@@ -1537,7 +1557,7 @@ export function extensionLetter(input: { leadName: string; company: string; advi
           <p style="margin:0; font-size:14px; line-height:21px; color:#ffffff;">For assistance or to speak with a representative, ${help}</p>
         </td></tr>
         <tr><td style="padding:16px 36px 22px 36px; background:#f7fbfe;">
-          <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">Promotional rates are for new accounts on the 10-month and 22-month certificates and are available through Friday, November 6. A penalty may be imposed for early withdrawal. Offer subject to account requirements and availability.</p>
+          <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">Promotional rates are subject to eligibility, qualifying deposit amounts, and applicable account terms. Rates are subject to change. A penalty may be imposed for early withdrawal.</p>
           <p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#8a9aaa;">${companyCredit(company)}</p>
         </td></tr>
       </table>
@@ -1811,7 +1831,7 @@ function sampleFollowupLetter(portalUrl?: string, advisor?: MailAdvisor, company
     portalUrl,
     advisor,
     companyPhone,
-    promoCode: "CDPROMO",
+    promoCode: makePromoCode(),
     link: base || "#",
   }).html;
 }
@@ -1874,7 +1894,7 @@ function samplePromoReminderLetter(portalUrl?: string, advisor?: MailAdvisor, co
     portalUrl,
     advisor,
     companyPhone,
-    promoCode: "CDPROMO",
+    promoCode: makePromoCode(),
     link: base || "#",
     trustCopy,
   }).html;
@@ -2672,7 +2692,8 @@ function stripMarks(value: string) {
 }
 
 function sampleExtensionLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string) {
-  return extensionLetter({ leadName: "Jonah Hale", company: DEFAULT_COMPANY_NAME, portalUrl, advisor, companyPhone }).html;
+  const link = applicationUrl(portalUrl) || "#";
+  return extensionLetter({ leadName: "Jonah Hale", company: DEFAULT_COMPANY_NAME, portalUrl, advisor, companyPhone, link, promoCode: makePromoCode() }).html;
 }
 
 function sampleLeadLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string) {

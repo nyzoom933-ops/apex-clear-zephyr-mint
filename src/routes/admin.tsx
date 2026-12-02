@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronDown, Menu, X } from "lucide-react";
 import { headerActionClass, SiteHeader, useBrand } from "@/components/site-header";
-import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, DEFAULT_TRUST_BLOCKS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter } from "@/lib/email-templates";
+import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, DEFAULT_TRUST_BLOCKS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, makePromoCode, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter } from "@/lib/email-templates";
 import { wealthIntroLetter } from "@/lib/wealth-letter";
 import {
   adminLogin,
@@ -2028,11 +2028,7 @@ function LeadsPanel({
   const [htrCopy, setHtrCopy] = useState(null);
   const [followCopy, setFollowCopy] = useState(null);
   const [reminderCopy, setReminderCopy] = useState(null);
-  const [promoCode] = useState(() => {
-    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = crypto.getRandomValues(new Uint8Array(6));
-    return `CD${Array.from(bytes, byte => alphabet[byte % 32]).join("")}`;
-  });
+  const [promoCode] = useState(makePromoCode);
   const [origin, setOrigin] = useState("");
   const [emailStyles, setEmailStyles] = useState({ advisor: "classic", transactional: "classic", colors: { ...DEFAULT_EMAIL_COLORS } });
   useEffect(() => {
@@ -2199,7 +2195,9 @@ function LeadsPanel({
     logo: brand.emailLogo,
     portalUrl: brand.publicDomain,
     companyPhone: brand.companyPhone,
-    copy: extensionCopy
+    copy: extensionCopy,
+    link: previewLink || "#",
+    promoCode
   });
   const exclusiveStandard = defaultExclusiveCopy(kind === "exclusive-fdic" ? "Promo rates" : "Promo rates 250+");
   const exclusiveText = exclusiveCopy ?? exclusiveStandard;
@@ -2549,25 +2547,25 @@ function LeadsPanel({
           })} rows={3} /><button type="button" className="w-fit text-sm font-semibold text-action" onClick={() => setCopy(null)}>Restore the standard text</button></div> : null}{editing && kind === "extension" ? <div className="grid gap-3 border-b border-border bg-white px-5 py-4"><LetterField label="Subject" value={extensionCopy.subject} onChange={next => setExtCopy({
             ...extensionCopy,
             subject: next
-          })} /><LetterField label="Announcement" value={extensionCopy.announce} onChange={announce => setExtCopy({
+          })} /><LetterField label="Opening" value={extensionCopy.announce} onChange={announce => setExtCopy({
             ...extensionCopy,
             announce
-          })} rows={4} /><LetterField label="Base rate" value={extensionCopy.base} onChange={base => setExtCopy({
+          })} rows={4} /><LetterField label="Extension" value={extensionCopy.base} onChange={base => setExtCopy({
             ...extensionCopy,
             base
-          })} rows={3} /><LetterField label="Flexibility" value={extensionCopy.flexibility} onChange={flexibility => setExtCopy({
+          })} rows={4} /><LetterField label="Funding time" value={extensionCopy.flexibility} onChange={flexibility => setExtCopy({
             ...extensionCopy,
             flexibility
-          })} rows={3} /><LetterField label="Opportunity" value={extensionCopy.opportunity} onChange={opportunity => setExtCopy({
+          })} rows={4} /><LetterField label="Application note" value={extensionCopy.opportunity} onChange={opportunity => setExtCopy({
             ...extensionCopy,
             opportunity
-          })} rows={3} /><LetterField label="How to start" value={extensionCopy.contact} onChange={contact => setExtCopy({
+          })} rows={3} /><LetterField label="Promo code note" value={extensionCopy.contact} onChange={contact => setExtCopy({
             ...extensionCopy,
             contact
-          })} rows={3} /><LetterField label="Deadline" value={extensionCopy.urgency} onChange={urgency => setExtCopy({
+          })} rows={3} /><LetterField label="After you apply" value={extensionCopy.urgency} onChange={urgency => setExtCopy({
             ...extensionCopy,
             urgency
-          })} rows={3} /><LetterField label="Closing" value={extensionCopy.closing} onChange={closing => setExtCopy({
+          })} rows={4} /><LetterField label="Closing" value={extensionCopy.closing} onChange={closing => setExtCopy({
             ...extensionCopy,
             closing
           })} rows={2} /><p className="text-xs text-fg">Wrap words in **double asterisks** to make them bold.</p><button type="button" className="w-fit text-sm font-semibold text-action" onClick={() => setExtCopy(null)}>Restore the standard text</button></div> : null}{editing && (kind === "exclusive" || kind === "exclusive-fdic") ? <div className="grid gap-3 border-b border-border bg-white px-5 py-4"><LetterField label="Subject" value={exclusiveText.subject} onChange={subject => setExclusiveCopy({ ...exclusiveText, subject })} /><LetterField label="Title" value={exclusiveText.title} onChange={title => setExclusiveCopy({ ...exclusiveText, title })} /><LetterField label="Yield line" value={exclusiveText.yieldLine} onChange={yieldLine => setExclusiveCopy({ ...exclusiveText, yieldLine })} /><LetterField label="Opening" value={exclusiveText.intro} onChange={intro => setExclusiveCopy({ ...exclusiveText, intro })} rows={4} /><LetterField label="Terms" value={exclusiveText.both} onChange={both => setExclusiveCopy({ ...exclusiveText, both })} rows={3} /><LetterField label="Rate enhancements" value={exclusiveText.enhance} onChange={enhance => setExclusiveCopy({ ...exclusiveText, enhance })} rows={3} /><LetterField label="Offer window" value={exclusiveText.windowNote} onChange={windowNote => setExclusiveCopy({ ...exclusiveText, windowNote })} rows={3} /><LetterField label="FDIC" value={exclusiveText.fdic} onChange={fdic => setExclusiveCopy({ ...exclusiveText, fdic })} rows={3} /><LetterField label="Ready heading" value={exclusiveText.readyTitle} onChange={readyTitle => setExclusiveCopy({ ...exclusiveText, readyTitle })} /><LetterField label="Ready" value={exclusiveText.ready} onChange={ready => setExclusiveCopy({ ...exclusiveText, ready })} rows={3} /><LetterField label="How to start" value={exclusiveText.start} onChange={start => setExclusiveCopy({ ...exclusiveText, start })} rows={4} /><LetterField label="Availability" value={exclusiveText.urge} onChange={urge => setExclusiveCopy({ ...exclusiveText, urge })} rows={3} /><LetterField label="Closing" value={exclusiveText.closing} onChange={closing => setExclusiveCopy({ ...exclusiveText, closing })} rows={2} /><LetterField label="Disclosures" value={exclusiveText.disclosures} onChange={disclosures => setExclusiveCopy({ ...exclusiveText, disclosures })} rows={8} /><p className="text-xs text-fg">{"Wrap words in **double asterisks** to make them bold. {{company}}, {{apy}}, {{terms}}, {{termChoice}}, {{window}}, and {{minimum}} fill in from the account."}</p><button type="button" className="w-fit text-sm font-semibold text-action" onClick={() => setExclusiveCopy(null)}>Restore the standard text</button></div> : null}{editing && (kind === "htr" || kind === "htr-call") ? <div className="grid gap-3 border-b border-border bg-white px-5 py-4"><LetterField label="Subject" value={htrText.subject} onChange={next => setHtrCopy({
@@ -2858,6 +2856,7 @@ function LeadQuickMail({ leads, advisors, onClose, onSent }) {
   const brand = useBrand();
   const sharedAdvisor = leads.every((lead) => lead.advisorId && lead.advisorId === leads[0].advisorId) ? leads[0].advisorId : "";
   const [kind, setKind] = useState("rates");
+  const [promoCode] = useState(makePromoCode);
   const [advisorId, setAdvisorId] = useState(sharedAdvisor);
   const [cc, setCc] = useState("");
   const [previewAt, setPreviewAt] = useState(0);
@@ -2904,18 +2903,18 @@ function LeadQuickMail({ leads, advisors, onClose, onSent }) {
     if (kind === "rates") return offer ? leadLetter({ ...common, terms, offer, months: selectedRates }) : null;
     if (kind === "exclusive") return exclusiveLetter({ ...common, terms, offer: offer ?? blankOffer, minimum: "$100,000", months: selectedRates, trustCopy: emailStyles.trust });
     if (kind === "exclusive-fdic") return exclusiveLetter({ ...common, terms, offer: offer ?? blankOffer, minimum: "$100,000", months: selectedRates, fdicStyle: "standard", trustCopy: emailStyles.trust });
-    if (kind === "extension") return extensionLetter(common);
+    if (kind === "extension") return extensionLetter({ ...common, link: previewLink || "#", promoCode });
     if (kind === "htr") return htrLetter(common);
     if (kind === "htr-call") return htrLetter({ ...common, schedule: true, link: `${previewOrigin || "https://preview.local"}/call?token=preview` });
     if (kind === "followup") return followupLetter({ ...common, link: previewLink || "#", promoCode: "" });
-    if (kind === "reminder") return promoReminderLetter({ ...common, link: previewLink || "#", promoCode: "", trustCopy: emailStyles.trust });
+    if (kind === "reminder") return promoReminderLetter({ ...common, link: previewLink || "#", promoCode, trustCopy: emailStyles.trust });
     if (kind === "cdars") return cdarsLetter({ ...common, terms: cdarsRates, link: previewLink || "#" });
     if (kind === "cdars-intro") return cdarsIntroLetter({ ...common, terms: cdarsRates });
     if (kind === "wealth") return wealthIntroLetter({ leadName: name, company: brand.companyName, advisor, logo: brand.emailLogo, portalUrl: brand.publicDomain, companyPhone: brand.companyPhone, link: previewOrigin ? `${previewOrigin}/onboarding?invite=preview` : "", callLink: previewOrigin ? `${previewOrigin}/call?token=preview` : "https://preview.local/call?token=preview", offers: brokeredOffers, terms, promo: offer });
     const copy = defaultApplicationCopy({ leadName: name, company: brand.companyName, months: 0, advisorName: advisor?.name, variant: "promo" });
     if (lead.process === "portal") copy.instruction = "Please use the button below to access your application and create a password. Once submitted, you can continue in the investor portal.";
     return applicationLetter({ ...common, months: 0, apy: "", terms: promoTerms.filter((term) => selectedRates.includes(term.months)), offer: offer ?? blankOffer, link: previewLink, variant: "promo", copy });
-  }, [lead, kind, advisor, brand, terms, offer, cdarsRates, brokeredOffers, previewLink, previewOrigin, promoTerms, selectedRates, emailStyles]);
+  }, [lead, kind, advisor, brand, terms, offer, cdarsRates, brokeredOffers, previewLink, previewOrigin, promoTerms, selectedRates, emailStyles, promoCode]);
 
   const step = QUICK_MAIL.find((item) => item[0] === kind)?.[2] || "lead_intro";
   const preview = letter ? renderStep(step, "client", {
@@ -3809,7 +3808,7 @@ function IntroOpensPanel({
     setError("");
     setNotice("");
     if (!row.advisorId) {
-      setError("This open has no advisor, so the promo cannot be sent.");
+      setError("This open has no advisor, so the rates introduction cannot be sent.");
       return;
     }
     setPending(true);
@@ -3822,9 +3821,9 @@ function IntroOpensPanel({
         }
       });
       await load();
-      setNotice(`Promo sent again to ${row.email}.`);
+      setNotice(`Rates introduction sent again to ${row.email}.`);
     } catch (caught) {
-      setError(caught instanceof Error && caught.message ? caught.message : "The promo could not be sent.");
+      setError(caught instanceof Error && caught.message ? caught.message : "The rates introduction could not be sent.");
     } finally {
       setPending(false);
     }
@@ -3833,7 +3832,7 @@ function IntroOpensPanel({
     setError("");
     setNotice("");
     if (!row.advisorId) {
-      setError("This open has no advisor, so Promo rates 250+ cannot be sent.");
+      setError("This open has no advisor, so Promo rates cannot be sent.");
       return;
     }
     setPending(true);
@@ -3842,13 +3841,14 @@ function IntroOpensPanel({
         data: {
           advisorId: row.advisorId,
           name: row.name,
-          email: row.email
+          email: row.email,
+          fdicStyle: "standard"
         }
       });
       await load();
-      setNotice(`Promo rates 250+ sent to ${row.email}.`);
+      setNotice(`Promo rates sent to ${row.email}.`);
     } catch (caught) {
-      setError(caught instanceof Error && caught.message ? caught.message : "Promo rates 250+ could not be sent.");
+      setError(caught instanceof Error && caught.message ? caught.message : "Promo rates could not be sent.");
     } finally {
       setPending(false);
     }
@@ -4102,8 +4102,8 @@ function IntroOpensPanel({
               receivedAt: new Date().toISOString()
             })}>Application email</button> : null}
             {view === "open" && row.applicationSent && row.inviteStatus === "open" ? <button type="button" className="min-h-11 rounded-md bg-action px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending} onClick={() => void resendApplication(row)}>Send new link</button> : null}
-            {view === "open" ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending} onClick={() => void resendPromo(row)}>Resend promo</button> : null}
-            {view === "open" ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending} onClick={() => void sendExclusive(row)}>Promo rates 250+</button> : null}
+            {view === "open" ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending} onClick={() => void resendPromo(row)}>Resend Rates intro</button> : null}
+            {view === "open" ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending} onClick={() => void sendExclusive(row)}>Promo rates</button> : null}
             {view === "open" ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending} onClick={() => void sendReminder(row)}>Promo reminder</button> : null}
             {view === "open" ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending} onClick={() => void sendCdars(row)}>CDARS</button> : null}
             {view === "open" && applied ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending} onClick={() => void openAccountReview(row)}>App & ID received</button> : null}
