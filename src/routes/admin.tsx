@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "
 import { Check, ChevronDown, Menu, X } from "lucide-react";
 import { headerActionClass, SiteHeader, useBrand } from "@/components/site-header";
 import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, DEFAULT_TRUST_BLOCKS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, makePromoCode, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter } from "@/lib/email-templates";
+import { DeskPhone, PhoneProvider, usePhone } from "@/components/desk-phone";
 import { wealthIntroLetter } from "@/lib/wealth-letter";
 import {
   adminLogin,
@@ -24,6 +25,8 @@ import {
   listApplications,
   listCrmLeads,
   importPerfexLeads,
+  getPerfexSetup,
+  savePerfexSetup,
   importCrmLeads,
   previewCrmLeadImport,
   exportCrmLeads,
@@ -137,13 +140,25 @@ function AdminPage() {
     })).finally(() => window.clearTimeout(timer));
   }, []);
   if (session === null) return <main className="mx-auto max-w-md px-6 py-24 text-center text-sm text-fg">Checking the desk…</main>;
-  if (!session.signedIn) return <AdminLogin needsSetup={session.needsSetup} onSuccess={() => setSession({
-    signedIn: true,
-    needsSetup: false
-  })} />;
-  return <Cabinet onSignOut={() => setSession({
+  if (!session.signedIn) return <AdminLogin needsSetup={session.needsSetup} onSuccess={result => {
+    const advisor = result?.role === "advisor";
+    setSession({
+      signedIn: true,
+      needsSetup: false,
+      role: advisor ? "advisor" : "admin",
+      advisorId: advisor ? result.advisorId || "" : "",
+      advisorName: advisor ? result.advisorName || "" : ""
+    });
+    getAdminSession().then(next => {
+      if (next?.signedIn) setSession(next);
+    }).catch(() => undefined);
+  }} />;
+  return <Cabinet actor={session} onSignOut={() => setSession({
     signedIn: false,
-    needsSetup: false
+    needsSetup: false,
+    role: "",
+    advisorId: "",
+    advisorName: ""
   })} />;
 }
 function AdminLogin({
@@ -165,30 +180,33 @@ function AdminLogin({
     }
     setPending(true);
     try {
-      if (needsSetup) await createDeskLogin({
+      const result = needsSetup ? await createDeskLogin({
         data: {
           email,
           password
         }
-      });else await adminLogin({
+      }) : await adminLogin({
         data: {
           email,
           password
         }
       });
-      onSuccess();
+      onSuccess(result);
     } catch {
       setError(needsSetup ? "The desk login could not be created." : "Those credentials are not recognized.");
     } finally {
       setPending(false);
     }
   }
-  return <div className="min-h-screen"><SiteHeader eyebrow="Operations" action={null} /><main className="mx-auto flex min-h-[calc(100vh-4.5rem)] w-full max-w-md flex-col justify-center px-4 py-10"><div className="rounded-lg border border-border bg-surface px-6 py-10 shadow-sm"><h1 className="text-4xl font-semibold tracking-tight">{needsSetup ? "Create the desk login" : "Admin sign in"}</h1><p className="mt-2 text-fg">{needsSetup ? "This server has no desk password yet. Create one before reviewing applications." : "Enter the desk credentials to review investor applications."}</p><form className="mt-8 grid gap-5" onSubmit={onSubmit}><label className="block"><span className="mb-1.5 block text-sm font-medium">Email address</span><input required={true} type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} className={controlClass} /></label><label className="block"><span className="mb-1.5 block text-sm font-medium">Password</span><div className="relative"><input required={true} type={showPassword ? "text" : "password"} autoComplete={needsSetup ? "new-password" : "current-password"} value={password} onChange={event => setPassword(event.target.value)} className={controlClass + " pr-16"} /><button type="button" className="absolute top-1/2 right-3 -translate-y-1/2 text-sm font-semibold text-primary" onClick={() => setShowPassword(value => !value)}>{showPassword ? "Hide" : "Show"}</button></div></label>{needsSetup ? <label className="block"><span className="mb-1.5 block text-sm font-medium">Confirm password</span><input required={true} type={showPassword ? "text" : "password"} autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} className={controlClass} /></label> : null}{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<button type="submit" disabled={pending} className="min-h-12 rounded-md bg-action py-3 font-semibold text-on-primary hover:bg-action-deep disabled:opacity-60">{pending ? "Saving…" : needsSetup ? "Create login" : "Sign in"}</button></form></div></main></div>;
+  return <div className="min-h-screen"><SiteHeader eyebrow="Operations" action={null} /><main className="mx-auto flex min-h-[calc(100vh-4.5rem)] w-full max-w-md flex-col justify-center px-4 py-10"><div className="rounded-lg border border-border bg-surface px-6 py-10 shadow-sm"><h1 className="text-4xl font-semibold tracking-tight">{needsSetup ? "Create the desk login" : "Desk sign in"}</h1><p className="mt-2 text-fg">{needsSetup ? "This server has no desk password yet. Create one before reviewing applications." : "Use the main desk login, or the email and password saved on an advisor."}</p><form className="mt-8 grid gap-5" onSubmit={onSubmit}><label className="block"><span className="mb-1.5 block text-sm font-medium">Email address</span><input required={true} type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} className={controlClass} /></label><label className="block"><span className="mb-1.5 block text-sm font-medium">Password</span><div className="relative"><input required={true} type={showPassword ? "text" : "password"} autoComplete={needsSetup ? "new-password" : "current-password"} value={password} onChange={event => setPassword(event.target.value)} className={controlClass + " pr-16"} /><button type="button" className="absolute top-1/2 right-3 -translate-y-1/2 text-sm font-semibold text-primary" onClick={() => setShowPassword(value => !value)}>{showPassword ? "Hide" : "Show"}</button></div></label>{needsSetup ? <label className="block"><span className="mb-1.5 block text-sm font-medium">Confirm password</span><input required={true} type={showPassword ? "text" : "password"} autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} className={controlClass} /></label> : null}{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<button type="submit" disabled={pending} className="min-h-12 rounded-md bg-action py-3 font-semibold text-on-primary hover:bg-action-deep disabled:opacity-60">{pending ? "Saving…" : needsSetup ? "Create login" : "Sign in"}</button></form></div></main></div>;
 }
 function Cabinet({
-  onSignOut
+  onSignOut,
+  actor
 }) {
-  const [tab, setTab] = useState("dashboard");
+  const advisorDesk = actor?.role === "advisor";
+  const menu = advisorDesk ? ADVISOR_MENU : DESK_MENU;
+  const [tab, setTab] = useState(advisorDesk ? "pipeline-leads" : "dashboard");
   const [emailFocus, setEmailFocus] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rows, setRows] = useState(null);
@@ -203,6 +221,7 @@ function Cabinet({
     setSelectedId(current => current && next.some(row => row.id === current) ? current : next[0]?.id ?? null);
   }
   useEffect(() => {
+    if (advisorDesk) return;
     refresh().catch(() => setError("Applications could not be loaded."));
     getMailSetup().then(setup => setMailReady(Boolean(setup.hasSmtpKey && setup.mailFrom))).catch(() => setMailReady(false));
   }, []);
@@ -284,20 +303,20 @@ function Cabinet({
       setError("Could not update this application. A login needs the password from the form.");
     }
   }
-  return <div className="min-h-screen"><SiteHeader eyebrow="Operations desk" action={<button type="button" className={headerActionClass} onClick={() => void signOut()}>Sign out</button>} /><div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[220px_1fr]"><div className="hidden lg:block"><DeskNav tab={tab} onSelect={setTab} /></div><div className="min-w-0"><div className="mb-4 lg:hidden"><button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3" aria-expanded={menuOpen} aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(true)}><span className="text-sm font-semibold text-primary">{DESK_MENU.flatMap(group => group.items).find(item => item.id === tab)?.label}</span><Menu className="size-5 text-primary" aria-hidden="true" /></button></div>{menuOpen ? <div className="fixed inset-0 z-40 lg:hidden"><button type="button" className="absolute inset-0 bg-primary/30" aria-label="Close menu" onClick={() => setMenuOpen(false)} /><div className="absolute inset-y-0 left-0 w-[min(100%,280px)] overflow-y-auto bg-surface p-4 shadow-xl"><div className="mb-4 flex items-center justify-between"><p className="text-sm font-semibold text-primary">Desk</p><button type="button" className="flex size-11 items-center justify-center rounded-lg border border-border" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X className="size-5" /></button></div><DeskNav tab={tab} onSelect={id => {
+  return <PhoneProvider canManage={!advisorDesk}><div className="min-h-screen"><SiteHeader eyebrow={advisorDesk ? actor.advisorName || "Advisor desk" : "Operations desk"} action={<button type="button" className={headerActionClass} onClick={() => void signOut()}>Sign out</button>} /><div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[220px_1fr]"><div className="hidden lg:block"><DeskNav tab={tab} menu={menu} onSelect={setTab} /></div><div className="min-w-0"><div className="mb-4 lg:hidden"><button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3" aria-expanded={menuOpen} aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(true)}><span className="text-sm font-semibold text-primary">{menu.flatMap(group => group.items).find(item => item.id === tab)?.label}</span><Menu className="size-5 text-primary" aria-hidden="true" /></button></div>{menuOpen ? <div className="fixed inset-0 z-40 lg:hidden"><button type="button" className="absolute inset-0 bg-primary/30" aria-label="Close menu" onClick={() => setMenuOpen(false)} /><div className="absolute inset-y-0 left-0 w-[min(100%,280px)] overflow-y-auto bg-surface p-4 shadow-xl"><div className="mb-4 flex items-center justify-between"><p className="text-sm font-semibold text-primary">Desk</p><button type="button" className="flex size-11 items-center justify-center rounded-lg border border-border" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X className="size-5" /></button></div><DeskNav tab={tab} menu={menu} onSelect={id => {
               setTab(id);
               setMenuOpen(false);
             }} /></div></div> : null}{mailReady ? null : <p className="mb-4 rounded-md border border-border bg-surface px-4 py-3 text-sm text-fg">Mail is not sending yet. Open Settings and save the SMTP2GO API key and the transactional from address.</p>}{error ? <p className="mb-4 text-sm text-danger">{error}</p> : null}{notice ? <p className="mb-4 text-sm text-fg">{notice}</p> : null}{tab === "dashboard" ? <section><h1 className="text-3xl font-semibold">Dashboard</h1><p className="mt-2 text-fg">Investor applications waiting on the compliance desk.</p><div className="mt-6 grid gap-3 sm:grid-cols-3"><Stat label="Submitted" value={stats.total} /><Stat label="Pending" value={stats.pending} /><Stat label="Approved" value={stats.approved} /></div><h2 className="mt-8 text-lg font-semibold text-primary">Latest submissions</h2><ApplicationTable rows={(rows ?? []).slice(0, 5)} selectedId={selectedId} onSelect={id => {
             setSelectedId(id);
             const row = (rows ?? []).find(item => item.id === id);
             setTab(row?.status === "approved" ? "clients" : "applications");
-          }} /></section> : tab === "applications" ? <section><h1 className="text-3xl font-semibold">Submitted applications</h1><p className="mt-2 text-fg">Select a row to open the full application, including the identity and address documents.</p><div className="mt-4 flex flex-wrap gap-2">{["all", "pending", "approved", "hold"].map(key => <button key={key} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (filter === key ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setFilter(key)}>{key === "all" ? "All" : key === "hold" ? "On hold" : key[0].toUpperCase() + key.slice(1)}</button>)}</div><ApplicationTable rows={visible} selectedId={selectedId} onSelect={setSelectedId} />{selected ? <ApplicationDetail row={selected} onSaved={() => void refresh()} onStatus={(status, silent) => void updateStatus(selected.id, status, silent)} onMailed={(email, mode, already) => noteApproval(email, mode, already)} onRemove={() => void removeApplication(selected.id)} /> : null}</section> : tab === "pipeline-leads" ? <PipelineLeadsPanel /> : tab === "pipeline-opens" ? <IntroOpensPanel onApplication={lead => {
+          }} /></section> : tab === "applications" ? <section><h1 className="text-3xl font-semibold">Submitted applications</h1><p className="mt-2 text-fg">Select a row to open the full application, including the identity and address documents.</p><div className="mt-4 flex flex-wrap gap-2">{["all", "pending", "approved", "hold"].map(key => <button key={key} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (filter === key ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setFilter(key)}>{key === "all" ? "All" : key === "hold" ? "On hold" : key[0].toUpperCase() + key.slice(1)}</button>)}</div><ApplicationTable rows={visible} selectedId={selectedId} onSelect={setSelectedId} />{selected ? <ApplicationDetail row={selected} onSaved={() => void refresh()} onStatus={(status, silent) => void updateStatus(selected.id, status, silent)} onMailed={(email, mode, already) => noteApproval(email, mode, already)} onRemove={() => void removeApplication(selected.id)} /> : null}</section> : tab === "pipeline-leads" ? <PipelineLeadsPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "pipeline-opens" ? <IntroOpensPanel onApplication={lead => {
             setEmailFocus({
               lead,
               kind: "promo"
             });
             setTab("leads");
-          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => void updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "inbox" ? <InboxPanel /> : tab === "leads" ? <LeadsPanel focus={emailFocus} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div>;
+          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => void updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "phone" ? <DeskPhone /> : tab === "inbox" ? <InboxPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "leads" ? <LeadsPanel focus={emailFocus} lockedAdvisorId={advisorDesk ? actor.advisorId : ""} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel locked={advisorDesk} /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div></PhoneProvider>;
 }
 function LetterPreview({
   html,
@@ -801,6 +820,11 @@ function SettingsPanel({
   const [hasCloudKeys, setHasCloudKeys] = useState(false);
   const [cloudPending, setCloudPending] = useState(false);
   const [telegramPending, setTelegramPending] = useState(false);
+  const [perfexUrl, setPerfexUrl] = useState("");
+  const [perfexToken, setPerfexToken] = useState("");
+  const [perfexHint, setPerfexHint] = useState("");
+  const [hasPerfexToken, setHasPerfexToken] = useState(false);
+  const [perfexPending, setPerfexPending] = useState(false);
   const [mailPending, setMailPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -844,6 +868,11 @@ function SettingsPanel({
       setTelegramEnabled(setup.telegramEnabled);
       setBackupSchedule(setup.backupSchedule);
       setStatusWatch(setup.statusWatch);
+    }).catch(() => void 0);
+    getPerfexSetup().then(setup => {
+      setPerfexUrl(setup.url);
+      setPerfexHint(setup.tokenHint);
+      setHasPerfexToken(setup.hasToken);
     }).catch(() => void 0);
     getCloudSetup().then(setup => {
       setCloudEnabled(setup.enabled);
@@ -928,7 +957,7 @@ function SettingsPanel({
           setNotice("");
           setPending(true);
           clearDatabase().then(() => setNotice("Database cleared. Settings and the desk login were kept.")).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "The database could not be cleared.")).finally(() => setPending(false));
-        }}>{pending ? "Clearing…" : "Clear database"}</button></div></Fragment> : null}{section === "misc" ? <Fragment><p className="mt-2 text-fg">Mail delivery, the daily database backup, and site analytics.</p><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Database backup</h2><p className="mt-2 text-sm text-fg">The zip goes to the Telegram chat{cloudEnabled ? " and to cloud storage" : ""}{backupSchedule ? " every day at 12:00 UTC on the published server" : ""}. It is one file and it is not emailed.{lastBackupAt ? ` Last backup: ${lastBackupAt.replace("T", " ").slice(0, 16)} UTC.` : " No backup has been sent yet."}</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={backupSchedule} onChange={event => {
+        }}>{pending ? "Clearing…" : "Clear database"}</button></div></Fragment> : null}{section === "misc" ? <Fragment><p className="mt-2 text-fg">Mail delivery, the daily database backup, Perfex lead sync, and site analytics.</p><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Database backup</h2><p className="mt-2 text-sm text-fg">The zip goes to the Telegram chat{cloudEnabled ? " and to cloud storage" : ""}{backupSchedule ? " every day at 12:00 UTC on the published server" : ""}. It is one file and it is not emailed.{lastBackupAt ? ` Last backup: ${lastBackupAt.replace("T", " ").slice(0, 16)} UTC.` : " No backup has been sent yet."}</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={backupSchedule} onChange={event => {
             const enabled = event.target.checked;
             setBackupSchedule(enabled);
             setDeskSwitch({
@@ -1177,6 +1206,40 @@ function SettingsPanel({
               setHasTelegram(setup.hasTelegram);
               setNotice("Telegram bot token removed.");
             }).catch(() => setError("Could not remove the Telegram token.")).finally(() => setTelegramPending(false));
+          }}>Remove token</button> : null}</div></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Perfex API</h2><p className="mt-1 text-sm text-fg">Used by Sync from Perfex on the Leads tab. In Perfex, open Setup → Settings → API and create a token that can read leads.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Site address</span><input className={controlClass} value={perfexUrl} placeholder="https://crm.example.com" onChange={event => setPerfexUrl(event.target.value)} /></label><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">API token</span><input type="password" autoComplete="off" className={controlClass} value={perfexToken} placeholder={hasPerfexToken ? `Saved ${perfexHint}` : "Paste the Perfex API token"} onChange={event => setPerfexToken(event.target.value)} /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={perfexPending} className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" onClick={() => {
+            setError("");
+            setNotice("");
+            setPerfexPending(true);
+            savePerfexSetup({
+              data: {
+                url: perfexUrl,
+                token: perfexToken,
+                clearToken: false
+              }
+            }).then(setup => {
+              setPerfexUrl(setup.url);
+              setPerfexToken("");
+              setPerfexHint(setup.tokenHint);
+              setHasPerfexToken(setup.hasToken);
+              setNotice("Perfex API settings saved.");
+            }).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "Could not save the Perfex API settings.")).finally(() => setPerfexPending(false));
+          }}>{perfexPending ? "Saving…" : "Save Perfex"}</button>{hasPerfexToken ? <button type="button" disabled={perfexPending} className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" onClick={() => {
+            setError("");
+            setNotice("");
+            setPerfexPending(true);
+            savePerfexSetup({
+              data: {
+                url: perfexUrl,
+                token: "",
+                clearToken: true
+              }
+            }).then(setup => {
+              setPerfexUrl(setup.url);
+              setPerfexToken("");
+              setPerfexHint(setup.tokenHint);
+              setHasPerfexToken(setup.hasToken);
+              setNotice("Perfex API token removed.");
+            }).catch(() => setError("Could not remove the Perfex API token.")).finally(() => setPerfexPending(false));
           }}>Remove token</button> : null}</div></div><label className="mt-6 block max-w-xl"><span className="mb-1.5 block text-sm font-medium">Cloudflare code</span><textarea className={controlClass + " min-h-28 font-mono text-sm"} value={cloudflareCode} placeholder="Paste the Cloudflare Web Analytics snippet or token" onChange={event => setCloudflareCode(event.target.value)} /></label></Fragment> : null}{section === "appearance" ? <Fragment><p className="mt-2 max-w-2xl text-fg">These colors are used for buttons, the words on buttons, headings, text, labels, borders, and the page behind the background picture.</p><div className="mt-6 grid max-w-3xl gap-4 sm:grid-cols-2"><ColorSetting label="Button" value={colorAction} onChange={setColorAction} /><ColorSetting label="Button text" value={colorActionText} onChange={setColorActionText} /><ColorSetting label="Headings" value={colorHeading} onChange={setColorHeading} /><ColorSetting label="Text" value={colorText} onChange={setColorText} /><ColorSetting label="Labels" value={colorLabel} onChange={setColorLabel} /><ColorSetting label="Borders" value={colorBorder} onChange={setColorBorder} /><ColorSetting label="Page background" value={colorBackground} onChange={setColorBackground} /></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><p className="text-sm font-semibold text-primary">Background picture</p><div className="mt-3 flex flex-wrap gap-2">{[["pattern", "Built-in pattern"], ["none", "No background"], ["image", "Custom picture"]].map(([id, label]) => {
             const mode = pageBackground === "none" ? "none" : pageBackground?.startsWith("data:image/") || wantImage ? "image" : "pattern";
             return <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (mode === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => {
@@ -1987,13 +2050,14 @@ function PromoRateChecks({ terms, selected, onToggle }) {
 
 function LeadsPanel({
   focus,
-  onFocusUsed
+  onFocusUsed,
+  lockedAdvisorId = ""
 }) {
   const brand = useBrand();
   const [advisors, setAdvisors] = useState([]);
   const [terms, setTerms] = useState([]);
   const [offer, setOffer] = useState(null);
-  const [advisorId, setAdvisorId] = useState("");
+  const [advisorId, setAdvisorId] = useState(lockedAdvisorId || "");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [cc, setCc] = useState("");
@@ -2051,6 +2115,7 @@ function LeadsPanel({
       setAdvisors(people);
       setTerms(nextTerms);
       setOffer(promo);
+      if (lockedAdvisorId) setAdvisorId(lockedAdvisorId);
     }).catch(() => setError("Lead email could not be prepared."));
   }, []);
   useEffect(() => {
@@ -2144,7 +2209,7 @@ function LeadsPanel({
         : {}
       : dealProcess === "assisted"
         ? {
-            instruction: "Use the button below before the link expires. Do not create a password. Your advisor completes the certificate.",
+            instruction: "Use the button below before the link expires. Your advisor completes the certificate.",
             followUp: "Please finish within 48 hours. Your advisor handles the certificate after you submit. If the link expires, ask for a new one."
           }
         : {}),
@@ -2489,7 +2554,7 @@ function LeadsPanel({
         setFollowCopy(null);
         setReminderCopy(null);
         setTermMonths("");
-      }}>{label}</button>)}</div>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<form className="mt-6 grid max-w-3xl gap-3" onSubmit={event => void send(event)}><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => {
+      }}>{label}</button>)}</div>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<form className="mt-6 grid max-w-3xl gap-3" onSubmit={event => void send(event)}><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} disabled={Boolean(lockedAdvisorId)} onChange={event => {
           setAdvisorId(event.target.value);
           setCopy(null);
         }}><option value="">Select an advisor</option>{advisors.map(item => <option key={item.id} value={item.id}>{item.name}{item.email ? ` · ${item.email}` : ""}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">CC</span><input className={`${controlClass} mt-1`} value={cc} placeholder="Optional. Separate addresses with commas" onChange={event => setCc(event.target.value)} /></label>{kind === "followup" || kind === "reminder" ? <p className="text-sm text-fg">One application covers every promotional term. Each lead gets a single link and chooses 10-month or 22-month on the form. The link expires in 48 hours. The path, advisor-assisted or portal, comes from the lead.</p> : null}{kind === "custom" || kind === "promo" || kind === "private" ? <p className="text-sm text-fg">{dealProcess === "assisted" ? "This lead is advisor-assisted. Set that on the lead in Leads. The application will not ask for a password." : "This lead uses the portal. Set that on the lead in Leads. The application will ask for a password."}</p> : null}{bulk ? <label className="block text-sm"><span className="font-semibold text-primary">Leads</span><input className={`${controlClass} mt-1`} value={leadQuery} placeholder="Search name or email" onChange={event => setLeadQuery(event.target.value)} /><select className={`${controlClass} mt-2`} value="" onChange={event => {
@@ -2660,7 +2725,9 @@ function AdvisorsPanel() {
     imapPort: 993,
     imapUser: "",
     imapPassword: "",
-    imapSecure: true
+    imapSecure: true,
+    deskEmail: "",
+    deskPassword: ""
   });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -2690,7 +2757,9 @@ function AdvisorsPanel() {
         imapPort: 993,
         imapUser: "",
         imapPassword: "",
-        imapSecure: true
+        imapSecure: true,
+        deskEmail: "",
+        deskPassword: ""
       });
       await load();
       setNotice("Advisor saved.");
@@ -2711,7 +2780,7 @@ function AdvisorsPanel() {
       setError("Could not remove this advisor.");
     }
   }
-  return <section><h1 className="text-3xl font-semibold">Advisors</h1><p className="mt-2 text-fg">Assign one of these advisors when a client investment needs a call. The role, such as Senior Advisor, is the last line of that advisor’s email signature. The verified mailbox is the SMTP2GO address the letters are sent from.</p>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<ul className="mt-4 grid gap-3">{(rows ?? []).map(advisor => <li key={advisor.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface px-4 py-3"><div><p className="font-semibold text-primary">{advisor.name}</p><p className="text-sm text-fg">{advisor.role || "No role"} · {advisor.phone || "No phone"}{advisor.email ? ` · ${advisor.email}` : ""}{advisor.mailbox ? ` · ${advisor.mailbox}` : " · No verified mailbox"}{advisor.imapHost ? ` · IMAP ${advisor.imapHost}` : ""}</p></div><div className="flex gap-2"><button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => setDraft(advisor)}>Edit</button><button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => void remove(advisor.id)}>Remove</button></div></li>)}</ul><form className="mt-6 grid gap-3 rounded-md border border-border bg-surface p-4 sm:grid-cols-2" onSubmit={event => void save(event)}><h2 className="text-lg font-semibold text-primary sm:col-span-2">{draft.id ? "Edit advisor" : "Add advisor"}</h2><AdminField label="Name" value={draft.name} onChange={name => setDraft({
+  return <section><h1 className="text-3xl font-semibold">Advisors</h1><p className="mt-2 text-fg">Assign one of these advisors when a client investment needs a call. The role, such as Senior Advisor, is the last line of that advisor’s email signature. The verified mailbox is the SMTP2GO address the letters are sent from.</p>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<ul className="mt-4 grid gap-3">{(rows ?? []).map(advisor => <li key={advisor.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface px-4 py-3"><div><p className="font-semibold text-primary">{advisor.name}</p><p className="text-sm text-fg">{advisor.role || "No role"} · {advisor.phone || "No phone"}{advisor.email ? ` · ${advisor.email}` : ""}{advisor.mailbox ? ` · ${advisor.mailbox}` : " · No verified mailbox"}{advisor.imapHost ? ` · IMAP ${advisor.imapHost}` : ""}{advisor.deskEmail ? ` · Desk ${advisor.deskEmail}` : " · No desk login"}</p></div><div className="flex gap-2"><button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => setDraft(advisor)}>Edit</button><button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => void remove(advisor.id)}>Remove</button></div></li>)}</ul><form className="mt-6 grid gap-3 rounded-md border border-border bg-surface p-4 sm:grid-cols-2" onSubmit={event => void save(event)}><h2 className="text-lg font-semibold text-primary sm:col-span-2">{draft.id ? "Edit advisor" : "Add advisor"}</h2><AdminField label="Name" value={draft.name} onChange={name => setDraft({
         ...draft,
         name
       })} /><AdminField label="Role" value={draft.role} onChange={role => setDraft({
@@ -2741,7 +2810,13 @@ function AdvisorsPanel() {
         })} /></label><label className="flex min-h-11 items-center gap-2 text-sm font-medium sm:col-span-2"><input type="checkbox" checked={draft.imapSecure !== false} onChange={event => setDraft({
           ...draft,
           imapSecure: event.target.checked
-        })} />Use a secure IMAP connection (port 993)</label><div className="flex items-end"><button type="submit" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary">Save advisor</button></div></form></section>;
+        })} />Use a secure IMAP connection (port 993)</label><label className="block"><span className="mb-1.5 block text-sm font-medium">Desk login email</span><input type="email" autoComplete="off" className={controlClass} value={draft.deskEmail || ""} placeholder="advisor@yourdomain.com" onChange={event => setDraft({
+          ...draft,
+          deskEmail: event.target.value
+        })} /></label><label className="block"><span className="mb-1.5 block text-sm font-medium">Desk password</span><input type="password" autoComplete="new-password" className={controlClass} value={draft.deskPassword || ""} placeholder={draft.hasDeskPassword ? "Saved. Enter a new password to replace it." : "At least 8 characters"} onChange={event => setDraft({
+          ...draft,
+          deskPassword: event.target.value
+        })} /><span className="mt-1 block text-sm text-fg">This advisor signs in with this email and password and sees assigned leads, the phone, lead emails, their inbox, and their sent mail.</span></label><div className="flex items-end"><button type="submit" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary">Save advisor</button></div></form></section>;
 }
 function emptyLead() {
   const now = new Date();
@@ -2852,9 +2927,9 @@ const QUICK_MAIL = [
   ["wealth", "Brokered CD", "lead_wealth"],
 ];
 
-function LeadQuickMail({ leads, advisors, onClose, onSent }) {
+function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" }) {
   const brand = useBrand();
-  const sharedAdvisor = leads.every((lead) => lead.advisorId && lead.advisorId === leads[0].advisorId) ? leads[0].advisorId : "";
+  const sharedAdvisor = lockedAdvisorId || (leads.every((lead) => lead.advisorId && lead.advisorId === leads[0].advisorId) ? leads[0].advisorId : "");
   const [kind, setKind] = useState("rates");
   const [promoCode] = useState(makePromoCode);
   const [advisorId, setAdvisorId] = useState(sharedAdvisor);
@@ -2989,7 +3064,7 @@ function LeadQuickMail({ leads, advisors, onClose, onSent }) {
       </label>
       <label className="block text-sm">
         <span className="font-semibold text-primary">From</span>
-        <select className={`${controlClass} mt-1`} value={advisorId} onChange={(event) => setAdvisorId(event.target.value)}>
+        <select className={`${controlClass} mt-1`} value={advisorId} disabled={Boolean(lockedAdvisorId)} onChange={(event) => setAdvisorId(event.target.value)}>
           <option value="">Select an advisor</option>
           {advisors.map((item) => <option key={item.id} value={item.id}>{item.name}{item.mailbox ? ` · ${item.mailbox}` : ""}</option>)}
         </select>
@@ -3007,7 +3082,7 @@ function LeadQuickMail({ leads, advisors, onClose, onSent }) {
   </form>;
 }
 
-function PipelineLeadsPanel() {
+function PipelineLeadsPanel({ lockedAdvisorId = "" }) {
   const [page, setPage] = useState(null);
   const [draft, setDraft] = useState(emptyLead);
   const [advisors, setAdvisors] = useState([]);
@@ -3016,7 +3091,7 @@ function PipelineLeadsPanel() {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("");
   const [status, setStatus] = useState("");
-  const [advisorId, setAdvisorId] = useState("");
+  const [advisorId, setAdvisorId] = useState(lockedAdvisorId || "");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [withEmail, setWithEmail] = useState(false);
@@ -3036,6 +3111,7 @@ function PipelineLeadsPanel() {
   const [sort, setSort] = useState("");
   const [direction, setDirection] = useState("asc");
   const [calls, setCalls] = useState([]);
+  const phone = usePhone();
 
   function load(nextPage = pageNumber) {
     return listCrmLeads({ data: { page: nextPage, query, source, status, advisorId, from, to, withEmail, sort, direction } }).then((result) => {
@@ -3240,13 +3316,13 @@ function PipelineLeadsPanel() {
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-3xl font-semibold">Leads</h1>
-        <p className="mt-2 max-w-2xl text-fg">Search the pipeline, then filter by source, status, advisor, or when the lead arrived. Add many leads at once from an Excel file.</p>
+        <p className="mt-2 max-w-2xl text-fg">{lockedAdvisorId ? "These are the leads assigned to you. Use Email to open a letter, or switch to Lead emails to send one." : "Search the pipeline, then filter by source, status, advisor, or when the lead arrived. Add many leads at once from an Excel file."}</p>
       </div>
-      <div className="flex flex-wrap gap-2">
+      {lockedAdvisorId ? null : <div className="flex flex-wrap gap-2">
         <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => setImportOpen((current) => !current)}>{importOpen ? "Close import" : "Import Excel"}</button>
         <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={exporting} onClick={() => void exportSheet()}>{exporting ? "Exporting…" : "Export"}</button>
         <button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={syncing} onClick={() => void syncLeads()}>{syncing ? "Syncing…" : "Sync leads"}</button>
-      </div>
+      </div>}
     </div>
     {importOpen ? <div className="mt-4 rounded-lg border border-border bg-surface p-4">
       <h2 className="text-lg font-semibold text-primary">Add leads from Excel</h2>
@@ -3325,8 +3401,8 @@ function PipelineLeadsPanel() {
       </label>
       <label className="block text-sm">
         <span className="font-semibold text-primary">Advisor</span>
-        <select className={`${controlClass} mt-1`} value={advisorId} onChange={(event) => setAdvisorId(event.target.value)}>
-          <option value="">All advisors</option>
+        <select className={`${controlClass} mt-1`} value={lockedAdvisorId || advisorId} disabled={Boolean(lockedAdvisorId)} onChange={(event) => setAdvisorId(event.target.value)}>
+          {lockedAdvisorId ? null : <option value="">All advisors</option>}
           {advisors.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
         </select>
       </label>
@@ -3348,10 +3424,10 @@ function PipelineLeadsPanel() {
       <button type="button" className="min-h-11 px-3 font-semibold text-primary" onClick={() => openMail(picked)}>Email selected</button>
       <button type="button" className="min-h-11 px-3 font-semibold text-primary" onClick={() => setPicked([])}>Clear</button>
     </div> : null}
-    {mailLeads ? <LeadQuickMail key={mailLeads.map((lead) => lead.id).join(",")} leads={mailLeads} advisors={advisors} onClose={() => setMailLeads(null)} onSent={(message, sentIds) => { setNotice(message); setMailLeads(null); setPicked((current) => current.filter((item) => !sentIds.includes(item.id))); void load().catch(() => undefined); }} /> : null}
+    {mailLeads ? <LeadQuickMail key={mailLeads.map((lead) => lead.id).join(",")} leads={mailLeads} advisors={advisors} lockedAdvisorId={lockedAdvisorId} onClose={() => setMailLeads(null)} onSent={(message, sentIds) => { setNotice(message); setMailLeads(null); setPicked((current) => current.filter((item) => !sentIds.includes(item.id))); void load().catch(() => undefined); }} /> : null}
     {calls.length ? <div className="mt-4 rounded-lg border border-border bg-surface p-4">
       <h2 className="text-lg font-semibold text-primary">Call requests</h2>
-      <ul className="mt-2 grid gap-2 text-sm">{calls.map((call) => <li key={`${call.email}-${call.submittedAt}`} className="text-fg"><span className="font-semibold text-primary">{call.name}</span> · {callDay(call.callOn)} · {call.callTime}{call.timeZone ? ` ${call.timeZone}` : ""} · {call.phone}{call.note ? ` · ${call.note}` : ""}{call.advisorName ? ` · ${call.advisorName}` : ""}</li>)}</ul>
+      <ul className="mt-2 grid gap-2 text-sm">{calls.map((call) => <li key={`${call.email}-${call.submittedAt}`} className="text-fg"><span className="font-semibold text-primary">{call.name}</span> · {callDay(call.callOn)} · {call.callTime}{call.timeZone ? ` ${call.timeZone}` : ""} · <button type="button" className="inline-flex min-h-11 items-center font-semibold text-primary" onClick={() => phone?.callNumber(call.phone, call.name)}>{call.phone}</button>{call.note ? ` · ${call.note}` : ""}{call.advisorName ? ` · ${call.advisorName}` : ""}</li>)}</ul>
     </div> : null}
     <div className="mt-4 overflow-x-auto rounded-lg border border-border bg-surface">
       <table className="w-full min-w-[860px] text-left text-sm">
@@ -3373,17 +3449,17 @@ function PipelineLeadsPanel() {
               <td className="px-4 py-3 font-semibold text-primary">{lead.leadNumber || "—"}</td>
               <td className="px-4 py-3">
                 <span className="block font-semibold text-primary">{lead.name}</span>
-                <span className="text-fg">{[lead.email, lead.phone].filter(Boolean).join(" · ") || "No contact"}</span>
+                <span className="flex flex-wrap items-center gap-x-1 text-fg">{lead.email ? <span>{lead.email}</span> : null}{lead.email && lead.phone ? <span>·</span> : null}{lead.phone ? <button type="button" className="inline-flex min-h-11 items-center font-semibold text-primary" onClick={(event) => { event.stopPropagation(); phone?.callNumber(lead.phone, lead.name); }}>{lead.phone}</button> : null}{!lead.email && !lead.phone ? <span>No contact</span> : null}</span>
                 {calls.find((call) => call.email.toLowerCase() === (lead.email || "").toLowerCase()) ? <span className="mt-1 block text-sm font-semibold text-primary">Call {callDay(calls.find((call) => call.email.toLowerCase() === (lead.email || "").toLowerCase()).callOn)} · {calls.find((call) => call.email.toLowerCase() === (lead.email || "").toLowerCase()).callTime}{calls.find((call) => call.email.toLowerCase() === (lead.email || "").toLowerCase()).timeZone ? ` ${calls.find((call) => call.email.toLowerCase() === (lead.email || "").toLowerCase()).timeZone}` : ""}</span> : null}
                 <div className="mt-1 flex gap-1" onClick={(event) => event.stopPropagation()}>
                   <button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => openMail([lead])}>Email</button>
-                  <button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => { setDraft(lead); document.getElementById("lead-editor")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Edit</button>
-                  <button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => void remove(lead.id)}>Remove</button>
+                  {lockedAdvisorId ? null : <button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => { setDraft(lead); document.getElementById("lead-editor")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Edit</button>}
+                  {lockedAdvisorId ? null : <button type="button" className="min-h-11 px-3 text-sm font-semibold text-primary" onClick={() => void remove(lead.id)}>Remove</button>}
                 </div>
               </td>
               <td className="px-4 py-3">{lead.status || "—"}</td>
               <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
-                <select className={controlClass} aria-label={`Advisor for ${lead.name}`} value={lead.advisorId || ""} onChange={(event) => void setAdvisor(lead, event.target.value)}>
+                <select className={controlClass} aria-label={`Advisor for ${lead.name}`} value={lead.advisorId || ""} disabled={Boolean(lockedAdvisorId)} onChange={(event) => void setAdvisor(lead, event.target.value)}>
                   <option value="">Unassigned</option>
                   {advisors.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
                 </select>
@@ -3408,7 +3484,7 @@ function PipelineLeadsPanel() {
         <button type="button" className="min-h-10 rounded-md border border-border px-3 font-semibold text-primary disabled:opacity-40" disabled={page.page * page.pageSize >= page.total} onClick={() => void load(page.page + 1).catch(() => setError("Leads could not be loaded."))}>Next</button>
       </div>
     </div> : null}
-    <form id="lead-editor" className="mt-6 grid gap-3 rounded-md border border-border bg-surface p-4 sm:grid-cols-2" onSubmit={(event) => void save(event)}>
+    {lockedAdvisorId ? null : <form id="lead-editor" className="mt-6 grid gap-3 rounded-md border border-border bg-surface p-4 sm:grid-cols-2" onSubmit={(event) => void save(event)}>
       <h2 className="text-lg font-semibold text-primary sm:col-span-2">{draft.id ? "Edit lead" : "Add lead"}</h2>
       <p className="text-sm text-fg sm:col-span-2"><span className="font-medium text-primary">#</span> {draft.leadNumber || "—"} · set only by Perfex sync or Excel import</p>
       <AdminField label="Name" value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
@@ -3443,7 +3519,7 @@ function PipelineLeadsPanel() {
         <button type="submit" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary">Save lead</button>
         {draft.id ? <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => setDraft(emptyLead())}>Cancel</button> : null}
       </div>
-    </form>
+    </form>}
   </section>;
 }
 
@@ -4137,11 +4213,11 @@ function downloadInboxFile(file) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function InboxPanel() {
+function InboxPanel({ lockedAdvisorId = "" }) {
   const brand = useBrand();
   const [rows, setRows] = useState(null);
   const [advisors, setAdvisors] = useState([]);
-  const [advisorId, setAdvisorId] = useState("");
+  const [advisorId, setAdvisorId] = useState(lockedAdvisorId || "");
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -4149,7 +4225,7 @@ function InboxPanel() {
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyBody, setReplyBody] = useState("");
   const [compose, setCompose] = useState({
-    advisorId: "",
+    advisorId: lockedAdvisorId || "",
     leadId: "",
     subject: "",
     message: ""
@@ -4224,9 +4300,13 @@ function InboxPanel() {
     }
   }
   useEffect(() => {
+    if (lockedAdvisorId) {
+      setAdvisorId(lockedAdvisorId);
+      setCompose(current => ({ ...current, advisorId: lockedAdvisorId }));
+    }
     listAdvisors().then(setAdvisors).catch(() => setError("Advisors could not be loaded."));
-    load().catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "Inbox could not be loaded."));
-    syncInboxNow().then(() => load()).catch(() => undefined);
+    load(lockedAdvisorId).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "Inbox could not be loaded."));
+    syncInboxNow().then(() => load(lockedAdvisorId)).catch(() => undefined);
   }, []);
   useEffect(() => {
     const onSync = () => {
@@ -4357,7 +4437,7 @@ function InboxPanel() {
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-3xl font-semibold">Inbox</h1>
-        <p className="mt-2 max-w-2xl text-fg">Mail received by advisor mailboxes. The desk checks IMAP every few minutes. Replies and new letters use the advisor template and are sent from the verified mailbox.</p>
+        <p className="mt-2 max-w-2xl text-fg">{lockedAdvisorId ? "Mail in your mailbox. Sync pulls the latest messages. New letters and replies go only to leads assigned to you." : "Mail received by advisor mailboxes. The desk checks IMAP every few minutes. Replies and new letters use the advisor template and are sent from the verified mailbox."}</p>
       </div>
       <button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending} onClick={() => void sync()}>{pending ? "Syncing…" : "Sync inbox"}</button>
     </div>
@@ -4366,7 +4446,7 @@ function InboxPanel() {
     <form className="mt-4 grid gap-3 rounded-lg border border-border bg-surface p-4" onSubmit={event => void sendNew(event)}>
       <h2 className="text-lg font-semibold text-primary">New email</h2>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={compose.advisorId} onChange={event => setCompose({
+        <label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={compose.advisorId} disabled={Boolean(lockedAdvisorId)} onChange={event => setCompose({
             ...compose,
             advisorId: event.target.value
           })} required={true}><option value="">Select an advisor</option>{advisors.map(advisor => <option key={advisor.id} value={advisor.id}>{advisor.name}{advisor.mailbox ? ` · ${advisor.mailbox}` : ""}</option>)}</select></label>
@@ -4386,11 +4466,11 @@ function InboxPanel() {
       {composePreview ? <LetterPreview html={composePreview.html} title={composePreview.subject} height="h-[720px]" meta={<div><p className="mt-3"><span className="inline-block w-14 text-[#8c8c8c]">From</span>{composePreview.from}</p><p className="mt-1"><span className="inline-block w-14 text-[#8c8c8c]">To</span>{composePreview.to}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-14 font-normal text-[#8c8c8c]">Subject</span>{composePreview.subject}</p></div>} /> : null}
       <button type="submit" className="min-h-11 w-fit rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending}>Send email</button>
     </form>
-    <label className="mt-4 block max-w-xs text-sm"><span className="font-semibold text-primary">Mailbox</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => {
+    <label className="mt-4 block max-w-xs text-sm"><span className="font-semibold text-primary">Mailbox</span><select className={`${controlClass} mt-1`} value={lockedAdvisorId || advisorId} disabled={Boolean(lockedAdvisorId)} onChange={event => {
         setAdvisorId(event.target.value);
         setSelectedId("");
         void load(event.target.value);
-      }}><option value="">All advisors</option>{advisors.map(advisor => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}</select></label>
+      }}>{lockedAdvisorId ? null : <option value="">All advisors</option>}{advisors.map(advisor => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}</select></label>
     <div className="mt-4 overflow-hidden rounded-lg border border-border bg-surface">
       <ul>
         {(rows ?? []).map(row => {
@@ -4420,17 +4500,17 @@ function InboxPanel() {
   </section>;
 }
 
-function SentMailPanel() {
+function SentMailPanel({ locked = false }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
-  const [kind, setKind] = useState("transactional");
+  const [kind, setKind] = useState(locked ? "all" : "transactional");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState("");
   useEffect(() => {
     listNotifications().then(setRows).catch(() => setError("Sent emails could not be loaded."));
   }, []);
   const visible = (rows ?? []).filter(row => {
-    if (kind === "desk") return row.audience === "admin";
+    if (kind === "desk") return !locked && row.audience === "admin";
     if (row.audience !== "client") return false;
     const advisor = ADVISOR_MAIL_STEPS.has(row.step);
     if (kind === "transactional") return !advisor;
@@ -4441,10 +4521,11 @@ function SentMailPanel() {
     if (!needle) return true;
     return `${row.recipient} ${row.subject} ${mailStepLabel(row.step)}`.toLowerCase().includes(needle);
   });
+  const kinds = locked ? [["all", "All"], ["advisor", "Advisor letters"], ["transactional", "Transactional"]] : [["transactional", "Transactional"], ["advisor", "Advisor letters"], ["all", "All client"], ["desk", "Desk copies"]];
   return <section>
     <h1 className="text-3xl font-semibold">Sent</h1>
-    <p className="mt-2 max-w-2xl text-fg">Every letter the desk has sent. Open a row to preview the email the client received.</p>
-    <div className="mt-4 flex flex-wrap gap-2">{[["transactional", "Transactional"], ["advisor", "Advisor letters"], ["all", "All client"], ["desk", "Desk copies"]].map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (kind === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => { setKind(id); setOpenId(""); }}>{label}</button>)}</div>
+    <p className="mt-2 max-w-2xl text-fg">{locked ? "Letters sent for your leads. Open a row to preview the email the client received." : "Every letter the desk has sent. Open a row to preview the email the client received."}</p>
+    <div className="mt-4 flex flex-wrap gap-2">{kinds.map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (kind === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => { setKind(id); setOpenId(""); }}>{label}</button>)}</div>
     <label className="mt-4 block max-w-md text-sm"><span className="font-semibold text-primary">Search</span><input className={`${controlClass} mt-1`} value={query} placeholder="Name, email, or subject" onChange={event => setQuery(event.target.value)} /></label>
     {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
     {!rows ? <p className="mt-4 text-sm text-fg">Loading sent emails…</p> : null}
@@ -4468,6 +4549,25 @@ function SentMailPanel() {
   </section>;
 }
 
+var ADVISOR_MENU = [{
+  label: "Your desk",
+  items: [{
+    id: "pipeline-leads",
+    label: "Leads"
+  }, {
+    id: "phone",
+    label: "Phone"
+  }, {
+    id: "leads",
+    label: "Lead emails"
+  }, {
+    id: "inbox",
+    label: "Inbox"
+  }, {
+    id: "sent",
+    label: "Sent"
+  }]
+}];
 var DESK_MENU = [{
   label: "Pipeline",
   items: [{
@@ -4506,6 +4606,9 @@ var DESK_MENU = [{
   }, {
     id: "advisors",
     label: "Advisors"
+  }, {
+    id: "phone",
+    label: "Phone"
   }, {
     id: "inbox",
     label: "Inbox"
@@ -4549,9 +4652,10 @@ var DESK_MENU = [{
 }];
 function DeskNav({
   tab,
-  onSelect
+  onSelect,
+  menu = DESK_MENU
 }) {
-  return <nav className="grid content-start gap-6" aria-label="Desk">{DESK_MENU.map(group => <div key={group.label}><p className="px-3 text-[11px] font-semibold tracking-widest text-[#8c8c8c] uppercase">{group.label}</p><ul className="mt-1 grid gap-0.5">{group.items.map(item => <li key={item.id}><TabButton active={tab === item.id} onClick={() => onSelect(item.id)}>{item.label}</TabButton></li>)}</ul></div>)}</nav>;
+  return <nav className="grid content-start gap-6" aria-label="Desk">{menu.map(group => <div key={group.label}><p className="px-3 text-[11px] font-semibold tracking-widest text-[#8c8c8c] uppercase">{group.label}</p><ul className="mt-1 grid gap-0.5">{group.items.map(item => <li key={item.id}><TabButton active={tab === item.id} onClick={() => onSelect(item.id)}>{item.label}</TabButton></li>)}</ul></div>)}</nav>;
 }
 function TabButton({
   active,
@@ -4610,7 +4714,7 @@ function ApprovalMail({
   const [open, setOpen] = useState(false);
   const [subject, setSubject] = useState(defaults.subject);
   const [lead, setLead] = useState(defaults.lead);
-  const [next, setNext] = useState(assisted ? "Your advisor completes the certificate and sends the invoice. A portal password is not required unless you ask for access later." : defaults.next);
+  const [next, setNext] = useState(assisted ? "Your advisor completes the certificate and sends the invoice." : defaults.next);
   const [advisors, setAdvisors] = useState([]);
   const [advisorId, setAdvisorId] = useState("");
   const [styles, setStyles] = useState({ advisor: "classic", transactional: "classic", colors: { ...DEFAULT_EMAIL_COLORS } });

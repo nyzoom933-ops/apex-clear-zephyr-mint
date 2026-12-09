@@ -79,18 +79,19 @@ type MailboxRow = {
   imap_last_uid: number;
 };
 
-export async function syncInboxes(sql: Sql) {
-  const run = inboxQueue.then(() => syncInboxesNow(sql));
+export async function syncInboxes(sql: Sql, advisorId = "") {
+  const run = inboxQueue.then(() => syncInboxesNow(sql, advisorId));
   inboxQueue = run.then(() => undefined, () => undefined);
   return run;
 }
 
-async function syncInboxesNow(sql: Sql) {
+async function syncInboxesNow(sql: Sql, advisorId = "") {
   await ensureInbox(sql);
   const advisors = await sql<MailboxRow>`
     select id, name, imap_host, imap_port, imap_user, imap_password, imap_secure, coalesce(imap_last_uid, 0) as imap_last_uid
     from advisors
     where imap_host <> '' and imap_user <> '' and imap_password <> ''
+      and (${advisorId} = '' or id = ${advisorId})
   `;
   let added = 0;
   let notified = 0;

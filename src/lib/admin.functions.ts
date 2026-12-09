@@ -69,20 +69,44 @@ async function readDesk(sql: Sql) {
   return desk;
 }
 
-async function startDeskSession(sql: Sql) {
+async function ensureDeskSessions(sql: Sql) {
+  await sql`
+    create table if not exists desk_sessions (
+      token_hash text primary key,
+      advisor_id text not null default '',
+      expires_at timestamptz not null
+    )
+  `;
+}
+
+type DeskActor = { role: "admin" } | { role: "advisor"; advisorId: string };
+
+async function readActor(): Promise<DeskActor | null> {
+  const { getCookie } = await import("@tanstack/react-start/server");
+  const token = getCookie(COOKIE);
+  if (!token) return null;
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  await ensureDeskSessions(sql);
+  const hash = tokenHash(token);
+  const rows = await sql<{ advisor_id: string }>`select advisor_id from desk_sessions where token_hash = ${hash} and expires_at > now() limit 1`;
+  if (rows[0]) return rows[0].advisor_id ? { role: "advisor", advisorId: rows[0].advisor_id } : { role: "admin" };
+  const desk = await readDesk(sql);
+  return desk.session && sameToken(hash, desk.session) ? { role: "admin" } : null;
+}
+
+async function startDeskSession(sql: Sql, advisorId = "") {
   const token = randomBytes(32).toString("hex");
-  await saveSetting(sql, "desk_session", tokenHash(token));
+  await ensureDeskSessions(sql);
+  const hash = tokenHash(token);
+  await sql`insert into desk_sessions (token_hash, advisor_id, expires_at) values (${hash}, ${advisorId}, now() + interval '12 hours')`;
+  if (!advisorId) await saveSetting(sql, "desk_session", hash);
   const { setCookie } = await import("@tanstack/react-start/server");
   setCookie(COOKIE, token, cookieOptions(60 * 60 * 12));
 }
 
 async function readSignedIn() {
-  const { getCookie } = await import("@tanstack/react-start/server");
-  const token = getCookie(COOKIE);
-  if (!token) return false;
-  const { getSql } = await import("@/lib/db");
-  const desk = await readDesk(await getSql());
-  return Boolean(desk.session) && sameToken(tokenHash(token), desk.session);
+  return Boolean(await readActor());
 }
 
 function stripSecrets(input: FormState | ApplicationPayload): ApplicationPayload {
@@ -92,18 +116,49 @@ function stripSecrets(input: FormState | ApplicationPayload): ApplicationPayload
   return rest;
 }
 
+async function requireDesk() {
+  const actor = await readActor();
+  if (!actor) throw new Error("Sign in required.");
+  return actor;
+}
+
 async function requireAdmin() {
-  if (!(await readSignedIn())) throw new Error("Sign in required.");
+  const actor = await requireDesk();
+  if (actor.role !== "admin") throw new Error("Sign in required.");
+  return actor;
+}
+
+async function requireOwnLead(advisorId: string, email: string) {
+  const actor = await requireDesk();
+  if (actor.role !== "advisor") return actor;
+  if (advisorId !== actor.advisorId) throw new Error("You can only send from your own mailbox.");
+  const { getSql } = await import("@/lib/db");
+  const rows = await (await getSql())<{ id: string }>`select id from crm_leads where lower(email) = ${email.trim().toLowerCase()} and advisor_id = ${actor.advisorId} limit 1`;
+  if (!rows[0]) throw new Error("That lead is not assigned to you.");
+  return actor;
 }
 
 export const getAdminSession = createServerFn({ method: "GET" }).handler(async () => {
   const { getSql } = await import("@/lib/db");
-  const desk = await readDesk(await getSql());
-  return { signedIn: await readSignedIn(), needsSetup: !desk.passwordHash };
+  const sql = await getSql();
+  const desk = await readDesk(sql);
+  const actor = await readActor();
+  const advisor = actor?.role === "advisor"
+    ? (await sql<{ name: string }>`select name from advisors where id = ${actor.advisorId} limit 1`)[0]
+    : undefined;
+  return {
+    signedIn: Boolean(actor),
+    needsSetup: !desk.passwordHash,
+    role: actor?.role || "",
+    advisorId: actor?.role === "advisor" ? actor.advisorId : "",
+    advisorName: advisor?.name || "",
+  };
 });
 
 export const pulseDeskSync = createServerFn({ method: "POST" }).handler(async () => {
-  await requireAdmin();
+  const actor = await readActor();
+  if (!actor) throw new Error("Sign in required.");
+  if (actor.role !== "admin") return { skipped: true };
   const { getSql } = await import("@/lib/db");
   const { syncDeskMail } = await import("@/lib/desk-sync.server");
   return syncDeskMail(await getSql());
@@ -118,10 +173,22 @@ export const adminLogin = createServerFn({ method: "POST" })
     const desk = await readDesk(sql);
     const email = data.email.trim().toLowerCase();
     if (!desk.passwordHash || email !== desk.email || !(await verifyPassword(data.password, desk.passwordHash))) {
-      throw new Error("Those credentials are not recognized.");
+      await sql`alter table advisors add column if not exists desk_email text not null default ''`;
+      await sql`alter table advisors add column if not exists desk_password_hash text not null default ''`;
+      const advisors = await sql<{ id: string; desk_password_hash: string }>`
+        select id, coalesce(desk_password_hash, '') as desk_password_hash
+        from advisors where lower(desk_email) = ${email} limit 1
+      `;
+      const advisor = advisors[0];
+      if (!advisor?.desk_password_hash || !(await verifyPassword(data.password, advisor.desk_password_hash))) {
+        throw new Error("Those credentials are not recognized.");
+      }
+      await startDeskSession(sql, advisor.id);
+      const named = await sql<{ name: string }>`select name from advisors where id = ${advisor.id} limit 1`;
+      return { ok: true, role: "advisor" as const, advisorId: advisor.id, advisorName: named[0]?.name || "" };
     }
-    await startDeskSession(sql);
-    return { ok: true };
+    await startDeskSession(sql, "");
+    return { ok: true, role: "admin" as const, advisorId: "" };
   });
 
 export const createDeskLogin = createServerFn({ method: "POST" })
@@ -137,7 +204,7 @@ export const createDeskLogin = createServerFn({ method: "POST" })
     if (desk.passwordHash) throw new Error("The desk login already exists.");
     await saveSetting(sql, "desk_email", email);
     await saveSetting(sql, "desk_password_hash", await hashPassword(data.password));
-    await startDeskSession(sql);
+    await startDeskSession(sql, "");
     return { ok: true };
   });
 
@@ -162,9 +229,16 @@ export const saveDeskLogin = createServerFn({ method: "POST" })
 
 export const adminLogout = createServerFn({ method: "POST" }).handler(async () => {
   const { getSql } = await import("@/lib/db");
-  const { setCookie } = await import("@tanstack/react-start/server");
+  const { getCookie, setCookie } = await import("@tanstack/react-start/server");
   const sql = await getSql();
-  await sql`delete from site_settings where key = 'desk_session'`;
+  const token = getCookie(COOKIE);
+  if (token) {
+    await ensureDeskSessions(sql);
+    const hash = tokenHash(token);
+    await sql`delete from desk_sessions where token_hash = ${hash}`;
+    const desk = await readDesk(sql);
+    if (desk.session && sameToken(hash, desk.session)) await sql`delete from site_settings where key = 'desk_session'`;
+  }
   setCookie(COOKIE, "", cookieOptions(0));
   return { ok: true };
 });
@@ -1224,7 +1298,7 @@ export const saveTelegramSetup = createServerFn({ method: "POST" })
   });
 
 export const getEmailStyles = createServerFn({ method: "GET" }).handler(async () => {
-  await requireAdmin();
+  await requireDesk();
   const { getSql } = await import("@/lib/db");
   const { readEmailStyles } = await import("@/lib/mail.server");
   return readEmailStyles(await getSql());
@@ -2246,7 +2320,7 @@ export const cancelFunding = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export type Advisor = { id: string; name: string; phone: string; email: string; mailbox: string; role: string; personalPhone: string; imapHost?: string; imapPort?: number; imapUser?: string; imapPassword?: string; imapSecure?: boolean };
+export type Advisor = { id: string; name: string; phone: string; email: string; mailbox: string; role: string; personalPhone: string; imapHost?: string; imapPort?: number; imapUser?: string; imapPassword?: string; imapSecure?: boolean; sipWss?: string; sipDomain?: string; sipUser?: string; sipPassword?: string; deskEmail?: string; deskPassword?: string };
 
 export type AdminFunding = FundingPosition & { email: string; advisorId: string; billing: InvoiceBilling; contactPhone: string; contactBy: string };
 
@@ -2287,7 +2361,7 @@ export const sendLeadIntro = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input), rateMonths: cleanRateMonths(input.rateMonths) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { leadLetter } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -2361,7 +2435,7 @@ export const sendLeadExtension = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input), promoCode };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { extensionLetter, makePromoCode } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -2447,7 +2521,7 @@ export const sendLeadExclusive = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input), rateMonths: cleanRateMonths(input.rateMonths), fdicStyle: input.fdicStyle === "standard" ? "standard" as const : "added" as const };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { exclusiveLetter } = await import("@/lib/email-templates");
     const { readEmailStyles } = await import("@/lib/mail.server");
@@ -2580,7 +2654,7 @@ export const sendLeadHtr = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input), schedule: Boolean(input.schedule) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { htrLetter } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -2735,17 +2809,26 @@ export const submitCallSchedule = createServerFn({ method: "POST" })
 
 export const listCallRequests = createServerFn({ method: "GET" })
   .handler(async () => {
-    await requireAdmin();
+    const actor = await requireDesk();
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureCallRequests(sql);
-    const rows = await sql<{ email: string; name: string; phone: string; call_on: string; call_time: string; time_zone: string; note: string; advisor_name: string; submitted_at: string | Date }>`
-      select email, name, phone, call_on, call_time, coalesce(time_zone, '') as time_zone, note, advisor_name, submitted_at
-      from call_requests
-      where submitted_at is not null
-      order by submitted_at desc
-      limit 40
-    `;
+    const rows = actor.role === "advisor"
+      ? await sql<{ email: string; name: string; phone: string; call_on: string; call_time: string; time_zone: string; note: string; advisor_name: string; submitted_at: string | Date }>`
+          select email, name, phone, call_on, call_time, coalesce(time_zone, '') as time_zone, note, advisor_name, submitted_at
+          from call_requests
+          where submitted_at is not null
+            and lower(email) in (select lower(email) from crm_leads where advisor_id = ${actor.advisorId} and email <> '')
+          order by submitted_at desc
+          limit 40
+        `
+      : await sql<{ email: string; name: string; phone: string; call_on: string; call_time: string; time_zone: string; note: string; advisor_name: string; submitted_at: string | Date }>`
+          select email, name, phone, call_on, call_time, coalesce(time_zone, '') as time_zone, note, advisor_name, submitted_at
+          from call_requests
+          where submitted_at is not null
+          order by submitted_at desc
+          limit 40
+        `;
     return rows.map((row) => ({
       email: row.email,
       name: row.name,
@@ -2789,7 +2872,7 @@ export const sendLeadFollowup = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { followupLetter, makePromoCode } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -2881,7 +2964,7 @@ export const sendLeadPromoReminder = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, copy, cc: leadCc(input) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { promoReminderLetter, makePromoCode } = await import("@/lib/email-templates");
     const { readEmailStyles } = await import("@/lib/mail.server");
@@ -2964,7 +3047,7 @@ export const sendLeadAccountReady = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, amount, apy: apy.endsWith("%") ? apy : `${apy}%`, months, cc: leadCc(input) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { accountReadyLetter } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -3078,7 +3161,7 @@ export const sendLeadCdars = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, rates, cc: leadCc(input) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { cdarsLetter } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -3142,7 +3225,7 @@ export const sendLeadCdarsIntro = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, rates: input.rates ? normalizeCdarsRates(input.rates) : null, cc: leadCc(input) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { cdarsIntroLetter } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -3223,7 +3306,7 @@ export const sendLeadWealth = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, cc: leadCc(input), offers: Array.isArray(input.offers) ? input.offers : null };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { wealthIntroLetter, normalizeBrokeredOffers } = await import("@/lib/wealth-letter");
     const sql = await getSql();
@@ -3292,7 +3375,7 @@ export const sendLeadExclusiveApplication = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, months, apy: apy.endsWith("%") ? apy : `${apy}%`, process: input.process === "portal" ? "portal" as const : "assisted" as const, cc: leadCc(input) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { applicationLetter } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -3379,7 +3462,7 @@ export const sendLeadApplication = createServerFn({ method: "POST" })
     return { advisorId: input.advisorId, name, email, months, kind, process: input.process === "portal" ? "portal" as const : "assisted" as const, copy, cc: leadCc(input), rateMonths: cleanRateMonths(input.rateMonths) };
   })
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requireOwnLead(data.advisorId, data.email);
     const { getSql } = await import("@/lib/db");
     const { applicationLetter } = await import("@/lib/email-templates");
     const sql = await getSql();
@@ -3676,12 +3759,16 @@ export const listCrmLeads = createServerFn({ method: "GET" })
     return { page, query, source, status, advisorId, from, to, withEmail: Boolean(input?.withEmail), focusId: (input?.focusId || "").slice(0, 80), sort: leadSortKey(input?.sort), direction: input?.direction === "asc" ? "asc" as const : "desc" as const };
   })
   .handler(async ({ data }): Promise<LeadPage> => {
-    await requireAdmin();
+    const actor = await requireDesk();
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureCrmLeads(sql);
     const where: string[] = [];
     const params: unknown[] = [];
+    if (actor.role === "advisor") {
+      params.push(actor.advisorId);
+      where.push(`advisor_id = $${params.length}`);
+    }
     if (data.query) {
       params.push(`%${data.query}%`);
       where.push(`(name ilike $${params.length} or email ilike $${params.length} or phone ilike $${params.length} or lead_number ilike $${params.length})`);
@@ -3738,12 +3825,22 @@ export const listCrmLeads = createServerFn({ method: "GET" })
        limit $${params.length + 1} offset $${params.length + 2}`,
       [...params, LEAD_PAGE_SIZE, offset],
     );
-    const sources = await sql.query<{ source: string }>(`select distinct source from crm_leads where source <> '' order by source limit 200`);
-    const statuses = await sql.query<{ status: string }>(`select distinct status from crm_leads where status <> '' order by status limit 100`);
+    const sources = await sql.query<{ source: string }>(
+      actor.role === "advisor"
+        ? `select distinct source from crm_leads where source <> '' and advisor_id = $1 order by source limit 200`
+        : `select distinct source from crm_leads where source <> '' order by source limit 200`,
+      actor.role === "advisor" ? [actor.advisorId] : [],
+    );
+    const statuses = await sql.query<{ status: string }>(
+      actor.role === "advisor"
+        ? `select distinct status from crm_leads where status <> '' and advisor_id = $1 order by status limit 100`
+        : `select distinct status from crm_leads where status <> '' order by status limit 100`,
+      actor.role === "advisor" ? [actor.advisorId] : [],
+    );
     const focused = data.focusId
       ? await sql.query<{ id: string; name: string; email: string; phone: string; amount: string; term: string; objective: string; liquidity: string; source: string; status: string; perfex_id: string; advisor_id: string; process: string; lead_number: string; received_at: string | Date }>(
-          `select id, name, email, phone, amount, term, objective, liquidity, source, coalesce(status, '') as status, coalesce(lead_number, '') as lead_number, coalesce(perfex_id, '') as perfex_id, coalesce(advisor_id, '') as advisor_id, case when process = 'portal' then 'portal' else 'assisted' end as process, received_at from crm_leads where id = $1 limit 1`,
-          [data.focusId],
+          `select id, name, email, phone, amount, term, objective, liquidity, source, coalesce(status, '') as status, coalesce(lead_number, '') as lead_number, coalesce(perfex_id, '') as perfex_id, coalesce(advisor_id, '') as advisor_id, case when process = 'portal' then 'portal' else 'assisted' end as process, received_at from crm_leads where id = $1${actor.role === "advisor" ? " and advisor_id = $2" : ""} limit 1`,
+          actor.role === "advisor" ? [data.focusId, actor.advisorId] : [data.focusId],
         )
       : [];
     return {
@@ -4816,7 +4913,7 @@ export const deleteCrmLead = createServerFn({ method: "POST" })
   });
 
 export const listAdvisors = createServerFn({ method: "GET" }).handler(async () => {
-  await requireAdmin();
+  const actor = await requireDesk();
   const { getSql } = await import("@/lib/db");
   const sql = await getSql();
   await sql`alter table advisors add column if not exists role text not null default ''`;
@@ -4826,12 +4923,20 @@ export const listAdvisors = createServerFn({ method: "GET" }).handler(async () =
   await sql`alter table advisors add column if not exists imap_user text not null default ''`;
   await sql`alter table advisors add column if not exists imap_password text not null default ''`;
   await sql`alter table advisors add column if not exists imap_secure boolean not null default true`;
-  const rows = await sql<{ id: string; name: string; phone: string; email: string; mailbox: string; role: string; personal_phone: string; imap_host: string; imap_port: number; imap_user: string; imap_password: string; imap_secure: boolean }>`
+  await sql`alter table advisors add column if not exists sip_wss text not null default ''`;
+  await sql`alter table advisors add column if not exists sip_domain text not null default ''`;
+  await sql`alter table advisors add column if not exists sip_user text not null default ''`;
+  await sql`alter table advisors add column if not exists sip_password text not null default ''`;
+  await sql`alter table advisors add column if not exists desk_email text not null default ''`;
+  await sql`alter table advisors add column if not exists desk_password_hash text not null default ''`;
+  const rows = await sql<{ id: string; name: string; phone: string; email: string; mailbox: string; role: string; personal_phone: string; imap_host: string; imap_port: number; imap_user: string; imap_password: string; imap_secure: boolean; sip_wss: string; sip_domain: string; sip_user: string; sip_password: string; desk_email: string; desk_password_hash: string }>`
     select id, name, phone, email, coalesce(mailbox, '') as mailbox, coalesce(role, '') as role, coalesce(personal_phone, '') as personal_phone,
-      coalesce(imap_host, '') as imap_host, coalesce(imap_port, 993) as imap_port, coalesce(imap_user, '') as imap_user, coalesce(imap_password, '') as imap_password, coalesce(imap_secure, true) as imap_secure
+      coalesce(imap_host, '') as imap_host, coalesce(imap_port, 993) as imap_port, coalesce(imap_user, '') as imap_user, coalesce(imap_password, '') as imap_password, coalesce(imap_secure, true) as imap_secure,
+      coalesce(sip_wss, '') as sip_wss, coalesce(sip_domain, '') as sip_domain, coalesce(sip_user, '') as sip_user, coalesce(sip_password, '') as sip_password,
+      coalesce(desk_email, '') as desk_email, coalesce(desk_password_hash, '') as desk_password_hash
     from advisors order by name
   `;
-  return rows.map((row) => ({
+  const mapped = rows.map((row) => ({
     id: row.id,
     name: row.name,
     phone: row.phone,
@@ -4844,7 +4949,10 @@ export const listAdvisors = createServerFn({ method: "GET" }).handler(async () =
     imapUser: row.imap_user,
     imapSecure: row.imap_secure !== false,
     hasImapPassword: Boolean(row.imap_password),
+    deskEmail: row.desk_email,
+    hasDeskPassword: Boolean(row.desk_password_hash),
   }));
+  return actor.role === "advisor" ? mapped.filter((row) => row.id === actor.advisorId) : mapped;
 });
 
 export const listSmtpUsers = createServerFn({ method: "GET" }).handler(async () => {
@@ -4931,6 +5039,12 @@ export const saveAdvisor = createServerFn({ method: "POST" })
     const imapPassword = (data.imapPassword || "").slice(0, 200);
     const imapSecure = data.imapSecure !== false;
     if (imapHost && /\s/.test(imapHost)) throw new Error("The IMAP host cannot contain spaces.");
+    const deskEmail = (data.deskEmail || "").trim().toLowerCase().slice(0, 160);
+    const deskPassword = (data.deskPassword || "").slice(0, 200);
+    if (deskEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deskEmail)) throw new Error("Enter a desk login email.");
+    if (deskPassword && deskPassword.length < 8) throw new Error("The desk password needs at least 8 characters.");
+    const { hashPassword } = await import("@/lib/passwords.server");
+    const deskPasswordHash = deskPassword ? await hashPassword(deskPassword) : "";
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await sql`alter table advisors add column if not exists role text not null default ''`;
@@ -4940,10 +5054,28 @@ export const saveAdvisor = createServerFn({ method: "POST" })
     await sql`alter table advisors add column if not exists imap_user text not null default ''`;
     await sql`alter table advisors add column if not exists imap_password text not null default ''`;
     await sql`alter table advisors add column if not exists imap_secure boolean not null default true`;
+    await sql`alter table advisors add column if not exists sip_wss text not null default ''`;
+    await sql`alter table advisors add column if not exists sip_domain text not null default ''`;
+    await sql`alter table advisors add column if not exists sip_user text not null default ''`;
+    await sql`alter table advisors add column if not exists sip_password text not null default ''`;
+    await sql`alter table advisors add column if not exists desk_email text not null default ''`;
+    await sql`alter table advisors add column if not exists desk_password_hash text not null default ''`;
+    if (deskEmail) {
+      const desk = await readDesk(sql);
+      if (desk.email && desk.email === deskEmail) throw new Error("That desk email is already used by the main desk login.");
+      const taken = await sql<{ id: string }>`select id from advisors where lower(desk_email) = ${deskEmail} and id <> ${data.id || ""} limit 1`;
+      if (taken[0]) throw new Error("Another advisor already uses that desk email.");
+      if (!deskPasswordHash) {
+        const existing = data.id
+          ? await sql<{ desk_password_hash: string }>`select coalesce(desk_password_hash, '') as desk_password_hash from advisors where id = ${data.id} limit 1`
+          : [];
+        if (!existing[0]?.desk_password_hash) throw new Error("Enter a desk password of at least 8 characters.");
+      }
+    }
     const id = data.id || crypto.randomUUID();
     await sql`
-      insert into advisors (id, name, phone, email, mailbox, role, personal_phone, imap_host, imap_port, imap_user, imap_password, imap_secure)
-      values (${id}, ${data.name.trim()}, ${data.phone.trim()}, ${data.email.trim()}, ${mailbox}, ${role}, ${personalPhone}, ${imapHost}, ${imapPort}, ${imapUser}, ${imapPassword}, ${imapSecure})
+      insert into advisors (id, name, phone, email, mailbox, role, personal_phone, imap_host, imap_port, imap_user, imap_password, imap_secure, desk_email, desk_password_hash)
+      values (${id}, ${data.name.trim()}, ${data.phone.trim()}, ${data.email.trim()}, ${mailbox}, ${role}, ${personalPhone}, ${imapHost}, ${imapPort}, ${imapUser}, ${imapPassword}, ${imapSecure}, ${deskEmail}, ${deskPasswordHash})
       on conflict (id) do update set
         name = excluded.name,
         phone = excluded.phone,
@@ -4955,46 +5087,245 @@ export const saveAdvisor = createServerFn({ method: "POST" })
         imap_port = excluded.imap_port,
         imap_user = excluded.imap_user,
         imap_password = case when excluded.imap_password = '' then advisors.imap_password else excluded.imap_password end,
-        imap_secure = excluded.imap_secure
+        imap_secure = excluded.imap_secure,
+        desk_email = excluded.desk_email,
+        desk_password_hash = case when excluded.desk_password_hash = '' then advisors.desk_password_hash else excluded.desk_password_hash end
     `;
     return { id };
+  });
+
+export const getAdvisorSip = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").slice(0, 80) }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    if (!data.id) throw new Error("Choose an advisor.");
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await sql`alter table advisors add column if not exists sip_wss text not null default ''`;
+    await sql`alter table advisors add column if not exists sip_domain text not null default ''`;
+    await sql`alter table advisors add column if not exists sip_user text not null default ''`;
+    await sql`alter table advisors add column if not exists sip_password text not null default ''`;
+    const rows = await sql<{ name: string; sip_wss: string; sip_domain: string; sip_user: string; sip_password: string }>`
+      select name, coalesce(sip_wss, '') as sip_wss, coalesce(sip_domain, '') as sip_domain, coalesce(sip_user, '') as sip_user, coalesce(sip_password, '') as sip_password
+      from advisors where id = ${data.id} limit 1
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("That advisor was not found.");
+    if (!row.sip_wss || !row.sip_domain || !row.sip_user || !row.sip_password) throw new Error("Add this advisor's SIP server, domain, username, and password on the Advisors tab.");
+    return { name: row.name, wss: row.sip_wss, domain: row.sip_domain, user: row.sip_user, password: row.sip_password };
+  });
+
+type SipTrunk = { id: string; name: string; wss: string; domain: string; user: string; authUser: string; password: string; callerId: string };
+
+function readSipTrunks(value: string | undefined): SipTrunk[] {
+  let parsed: unknown = [];
+  try {
+    parsed = JSON.parse(value || "[]");
+  } catch {
+    parsed = [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const trunks: SipTrunk[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Partial<SipTrunk>;
+    const name = String(row.name || "").trim().slice(0, 80);
+    const wss = String(row.wss || "").trim().slice(0, 200);
+    const domain = String(row.domain || "").trim().slice(0, 160);
+    const user = String(row.user || "").trim().slice(0, 80);
+    const authUser = String(row.authUser || "").trim().slice(0, 80);
+    if (!name || !wss || !domain || !user) continue;
+    trunks.push({
+      id: String(row.id || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40) || crypto.randomUUID(),
+      name,
+      wss,
+      domain,
+      user,
+      authUser,
+      password: String(row.password || "").slice(0, 200),
+      callerId: String(row.callerId || "").trim().slice(0, 40),
+    });
+  }
+  return trunks.slice(0, 12);
+}
+
+async function loadSipTrunks(sql: Sql) {
+  const rows = await sql<{ value: string }>`select value from site_settings where key = 'sip_trunks'`;
+  return readSipTrunks(rows[0]?.value);
+}
+
+function publicTrunk(trunk: SipTrunk) {
+  return { id: trunk.id, name: trunk.name, wss: trunk.wss, domain: trunk.domain, user: trunk.user, authUser: trunk.authUser, callerId: trunk.callerId, hasPassword: Boolean(trunk.password) };
+}
+
+export const listSipTrunks = createServerFn({ method: "GET" }).handler(async () => {
+  await requireDesk();
+  const { getSql } = await import("@/lib/db");
+  const trunks = await loadSipTrunks(await getSql());
+  return trunks.map(publicTrunk);
+});
+
+export const saveSipTrunk = createServerFn({ method: "POST" })
+  .validator((input: { id?: string; name?: string; wss?: string; domain?: string; user?: string; authUser?: string; password?: string; callerId?: string }) => {
+    const name = (input.name || "").trim().slice(0, 80);
+    const wss = (input.wss || "").trim().slice(0, 200);
+    const domain = (input.domain || "").trim().replace(/^sip:/i, "").split("/")[0].slice(0, 160);
+    const user = (input.user || "").trim().slice(0, 80);
+    const authUser = (input.authUser || "").trim().slice(0, 80);
+    const callerId = (input.callerId || "").trim().slice(0, 40);
+    if (name.length < 2) throw new Error("Name the phone line.");
+    if (!/^wss?:\/\/[^\s]+$/i.test(wss)) throw new Error("The browser needs the provider’s secure WebSocket address, starting with wss://. A hosted SIP host on port 5060 cannot be opened from the browser.");
+    if (!domain || /\s/.test(domain)) throw new Error("Enter the hosted SIP domain.");
+    if (!user || /\s/.test(user)) throw new Error("Enter the SIP username.");
+    if (authUser && /\s/.test(authUser)) throw new Error("The authorization username cannot contain spaces.");
+    if (callerId && !/^[+\d][\d\s()-]{1,30}$/.test(callerId)) throw new Error("Caller ID should be a phone number.");
+    return { id: (input.id || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40), name, wss, domain, user, authUser, password: (input.password || "").slice(0, 200), callerId };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const trunks = await loadSipTrunks(sql);
+    const id = data.id || crypto.randomUUID();
+    const current = trunks.find((trunk) => trunk.id === id);
+    const password = data.password || current?.password || "";
+    if (!password) throw new Error("Enter the trunk password.");
+    const next = { id, name: data.name, wss: data.wss, domain: data.domain, user: data.user, authUser: data.authUser, password, callerId: data.callerId };
+    const saved = current ? trunks.map((trunk) => (trunk.id === id ? next : trunk)) : [...trunks, next].slice(0, 12);
+    if (!current && trunks.length >= 12) throw new Error("Twelve external lines is the limit.");
+    await saveSetting(sql, "sip_trunks", JSON.stringify(saved));
+    return saved.map(publicTrunk);
+  });
+
+export const deleteSipTrunk = createServerFn({ method: "POST" })
+  .validator((input: { id?: string }) => ({ id: (input.id || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40) }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    if (!data.id) throw new Error("Choose an external line.");
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const saved = (await loadSipTrunks(sql)).filter((trunk) => trunk.id !== data.id);
+    await saveSetting(sql, "sip_trunks", JSON.stringify(saved));
+    return saved.map(publicTrunk);
+  });
+
+export const getSipTrunk = createServerFn({ method: "POST" })
+  .validator((input: { id?: string }) => ({ id: (input.id || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40) }))
+  .handler(async ({ data }) => {
+    await requireDesk();
+    const { getSql } = await import("@/lib/db");
+    const trunk = (await loadSipTrunks(await getSql())).find((item) => item.id === data.id);
+    if (!trunk?.password) throw new Error("That external line was not found.");
+    return { name: trunk.name, wss: trunk.wss, domain: trunk.domain, user: trunk.user, authUser: trunk.authUser, password: trunk.password, callerId: trunk.callerId };
+  });
+
+export const lookupInboundLead = createServerFn({ method: "POST" })
+  .validator((input: { number?: string }) => ({ number: (input.number || "").replace(/\D/g, "").slice(-15) }))
+  .handler(async ({ data }) => {
+    await requireDesk();
+    const last = data.number.slice(-10);
+    if (last.length < 7) return { match: null };
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await ensureCrmLeads(sql);
+    await sql`alter table advisors add column if not exists sip_user text not null default ''`;
+    await sql`alter table advisors add column if not exists sip_domain text not null default ''`;
+    const rows = await sql<{ id: string; name: string; phone: string; email: string; advisor_name: string; sip_user: string; sip_domain: string }>`
+      select l.id, l.name, l.phone, l.email,
+        coalesce(a.name, '') as advisor_name,
+        coalesce(a.sip_user, '') as sip_user,
+        coalesce(a.sip_domain, '') as sip_domain
+      from crm_leads l
+      left join advisors a on a.id = l.advisor_id
+      where right(regexp_replace(l.phone, '\\D', '', 'g'), 10) = ${last}
+      order by l.received_at desc
+      limit 1
+    `;
+    const row = rows[0];
+    if (!row) return { match: null };
+    return {
+      match: {
+        id: row.id,
+        name: row.name,
+        phone: row.phone,
+        email: row.email,
+        advisorName: row.advisor_name,
+        sipUser: row.sip_user,
+        sipDomain: row.sip_domain,
+      },
+    };
+  });
+
+export const getSipFallback = createServerFn({ method: "GET" }).handler(async () => {
+  await requireAdmin();
+  const { getSql } = await import("@/lib/db");
+  const rows = await (await getSql())<{ value: string }>`select value from site_settings where key = 'sip_fallback_advisor'`;
+  return { advisorId: (rows[0]?.value || "").slice(0, 80) };
+});
+
+export const saveSipFallback = createServerFn({ method: "POST" })
+  .validator((input: { advisorId?: string }) => ({ advisorId: (input.advisorId || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 80) }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await sql`alter table advisors add column if not exists sip_user text not null default ''`;
+    if (!data.advisorId) {
+      await sql`delete from site_settings where key = 'sip_fallback_advisor'`;
+      return { advisorId: "" };
+    }
+    const found = await sql<{ id: string }>`select id from advisors where id = ${data.advisorId} and coalesce(sip_user, '') <> '' limit 1`;
+    if (!found[0]) throw new Error("The fallback advisor needs a SIP username.");
+    await saveSetting(sql, "sip_fallback_advisor", data.advisorId);
+    return { advisorId: data.advisorId };
   });
 
 export const listInboxMessages = createServerFn({ method: "GET" })
   .validator((input: { advisorId?: string } | undefined) => ({ advisorId: (input?.advisorId || "").slice(0, 80) }))
   .handler(async ({ data }) => {
-    await requireAdmin();
+    const actor = await requireDesk();
+    const advisorId = actor.role === "advisor" ? actor.advisorId : data.advisorId;
     const { getSql } = await import("@/lib/db");
-    const { listInbox, syncInboxes } = await import("@/lib/inbox.server");
+    const { listInbox } = await import("@/lib/inbox.server");
     const sql = await getSql();
-    const rows = await listInbox(sql, data.advisorId);
+    const rows = await listInbox(sql, advisorId);
     return { rows };
   });
 
 export const syncInboxNow = createServerFn({ method: "POST" }).handler(async () => {
-  await requireAdmin();
+  const actor = await requireDesk();
   const { getSql } = await import("@/lib/db");
   const { syncInboxes } = await import("@/lib/inbox.server");
-  return syncInboxes(await getSql());
+  return syncInboxes(await getSql(), actor.role === "advisor" ? actor.advisorId : "");
 });
 
 export const markInboxMessageRead = createServerFn({ method: "POST" })
   .validator((input: { id: string }) => ({ id: (input.id || "").slice(0, 80) }))
   .handler(async ({ data }) => {
-    await requireAdmin();
+    const actor = await requireDesk();
     const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    if (actor.role === "advisor") {
+      const owned = await sql<{ id: string }>`select id from inbox_messages where id = ${data.id} and advisor_id = ${actor.advisorId} limit 1`;
+      if (!owned[0]) throw new Error("That message is not in your mailbox.");
+    }
     const { markInboxRead } = await import("@/lib/inbox.server");
-    await markInboxRead(await getSql(), data.id);
+    await markInboxRead(sql, data.id);
     return { ok: true as const };
   });
 
 export const getInboxFiles = createServerFn({ method: "GET" })
   .validator((input: { id: string }) => ({ id: (input.id || "").slice(0, 80) }))
   .handler(async ({ data }) => {
-    await requireAdmin();
+    const actor = await requireDesk();
     const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    if (actor.role === "advisor") {
+      const owned = await sql<{ id: string }>`select id from inbox_messages where id = ${data.id} and advisor_id = ${actor.advisorId} limit 1`;
+      if (!owned[0]) throw new Error("That message is not in your mailbox.");
+    }
     const { readInboxFiles } = await import("@/lib/inbox.server");
-    return { files: await readInboxFiles(await getSql(), data.id) };
+    return { files: await readInboxFiles(sql, data.id) };
   });
 
 export const previewAdvisorInboxMail = createServerFn({ method: "POST" })
@@ -5007,10 +5338,11 @@ export const previewAdvisorInboxMail = createServerFn({ method: "POST" })
     quote: (input.quote || "").slice(0, 2000),
   }))
   .handler(async ({ data }) => {
-    await requireAdmin();
+    const actor = await requireDesk();
+    const advisorId = actor.role === "advisor" ? actor.advisorId : data.advisorId;
     const { getSql } = await import("@/lib/db");
     const { previewInboxLetter } = await import("@/lib/inbox.server");
-    return previewInboxLetter(await getSql(), data);
+    return previewInboxLetter(await getSql(), { ...data, advisorId });
   });
 
 export const sendAdvisorInboxMail = createServerFn({ method: "POST" })
@@ -5024,10 +5356,16 @@ export const sendAdvisorInboxMail = createServerFn({ method: "POST" })
     leadId: (input.leadId || "").slice(0, 80),
   }))
   .handler(async ({ data }) => {
-    await requireAdmin();
+    const actor = await requireDesk();
+    const advisorId = actor.role === "advisor" ? actor.advisorId : data.advisorId;
+    if (actor.role === "advisor" && data.toEmail) {
+      const { getSql } = await import("@/lib/db");
+      const owned = await (await getSql())<{ id: string }>`select id from crm_leads where lower(email) = ${data.toEmail.trim().toLowerCase()} and advisor_id = ${actor.advisorId} limit 1`;
+      if (!owned[0]) throw new Error("That lead is not assigned to you.");
+    }
     const { getSql } = await import("@/lib/db");
     const { sendInboxMail } = await import("@/lib/inbox.server");
-    const result = await sendInboxMail(await getSql(), data);
+    const result = await sendInboxMail(await getSql(), { ...data, advisorId });
     return { ok: true as const, telegram: result.telegram };
   });
 
@@ -5037,6 +5375,8 @@ export const deleteAdvisor = createServerFn({ method: "POST" })
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
+    await ensureDeskSessions(sql);
+    await sql`delete from desk_sessions where advisor_id = ${data.id}`;
     await sql`update fundings set advisor_id = null where advisor_id = ${data.id}`;
     await sql`delete from advisors where id = ${data.id}`;
     return { ok: true };
@@ -6697,7 +7037,7 @@ export type NotificationRow = {
 };
 
 export const listNotifications = createServerFn({ method: "GET" }).handler(async () => {
-  await requireAdmin();
+  const actor = await requireDesk();
   const { getSql } = await import("@/lib/db");
   const { ensureMailColumn } = await import("@/lib/mail.server");
   const sql = await getSql();
@@ -6705,12 +7045,19 @@ export const listNotifications = createServerFn({ method: "GET" }).handler(async
   await ensureCrmLeads(sql);
   const inbox = await sql<{ ok: string | null }>`select to_regclass('inbox_messages')::text as ok`;
   if (inbox[0]?.ok) {
-    const missing = await sql<{ id: string; received_at: string; to_email: string; subject: string; body_text: string; advisor_id: string }>`
-      select m.id, m.received_at::text as received_at, m.to_email, m.subject, m.body_text, coalesce(m.advisor_id, '') as advisor_id
-      from inbox_messages m
-      where m.direction = 'out' and m.to_email <> ''
-        and not exists (select 1 from notifications n where n.step = 'inbox_note' and n.related_id = m.id)
-    `;
+    const missing = actor.role === "advisor"
+      ? await sql<{ id: string; received_at: string; to_email: string; subject: string; body_text: string; advisor_id: string }>`
+          select m.id, m.received_at::text as received_at, m.to_email, m.subject, m.body_text, coalesce(m.advisor_id, '') as advisor_id
+          from inbox_messages m
+          where m.direction = 'out' and m.to_email <> '' and m.advisor_id = ${actor.advisorId}
+            and not exists (select 1 from notifications n where n.step = 'inbox_note' and n.related_id = m.id)
+        `
+      : await sql<{ id: string; received_at: string; to_email: string; subject: string; body_text: string; advisor_id: string }>`
+          select m.id, m.received_at::text as received_at, m.to_email, m.subject, m.body_text, coalesce(m.advisor_id, '') as advisor_id
+          from inbox_messages m
+          where m.direction = 'out' and m.to_email <> ''
+            and not exists (select 1 from notifications n where n.step = 'inbox_note' and n.related_id = m.id)
+        `;
     for (const row of missing) {
       await sql`
         insert into notifications (id, created_at, audience, recipient, step, subject, body, html, related_id, delivery, resend_id, mail_status, mail_provider, advisor_id)
@@ -6727,7 +7074,11 @@ export const listNotifications = createServerFn({ method: "GET" }).handler(async
   const leadByEmail = new Map<string, string>();
   for (const lead of leads) if (!leadByEmail.has(lead.email)) leadByEmail.set(lead.email, lead.id);
   const applicationByEmail = new Map(applications.map((row) => [row.email, row]));
-  const rows = await sql<{
+  const notificationWhere = actor.role === "advisor"
+    ? "where audience = 'client' and (advisor_id = $1 or lower(recipient) in (select lower(email) from crm_leads where advisor_id = $1 and email <> ''))"
+    : "";
+  const notificationParams = actor.role === "advisor" ? [actor.advisorId] : [];
+  const rows = await sql.query<{
     id: string;
     created_at: string;
     audience: "client" | "admin";
@@ -6741,13 +7092,15 @@ export const listNotifications = createServerFn({ method: "GET" }).handler(async
     mail_status: string;
     mail_provider: string;
     related_id: string;
-  }>`
-    select id, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as created_at,
+  }>(
+    `select id, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as created_at,
            audience, recipient, step, subject, body, html, delivery, resend_id, mail_status, coalesce(mail_provider, '') as mail_provider, related_id
     from notifications
+    ${notificationWhere}
     order by created_at desc
-    limit 200
-  `;
+    limit 200`,
+    notificationParams,
+  );
   const settings = await sql<{ value: string }>`select value from site_settings where key = 'public_domain'`;
   const origin = (settings[0]?.value || "").trim().replace(/\/$/, "");
   const invites = await sql<{ token: string; expires_at: string | Date; used_at: string | Date | null }>`

@@ -114,6 +114,42 @@ The first visit creates the desk login:
 
 Change that password immediately under desk settings. Then set **Public domain** to `https://yourdomain.com`, and enter the Resend key and the SMTP2GO key.
 
+## 9. Phone switch
+
+The desk phone registers to Asterisk on this same server. Asterisk answers the browser over a secure WebSocket and encrypts the audio with DTLS-SRTP. The carrier trunk, if you have one, stays in Asterisk. Its password is never saved in the desk.
+
+Point a DNS name at this server first, for example `sip.yourdomain.com`. Then, from the app directory:
+
+```bash
+sudo bash deploy/asterisk/install.sh sip.yourdomain.com
+```
+
+The command prints the WebSocket address, SIP domain, username `desk`, and the extension password. In the desk, open Phone → Hosted SIP line and paste those four values. Leave authorization username blank.
+
+The line can register as soon as that is saved. Outside calls use the carrier trunk, which is separate from the browser login. On the server, with the password only in the environment:
+
+```bash
+sudo TRUNK_PASSWORD='the-carrier-password' bash deploy/asterisk/configure-trunk.sh \
+  --host sip.carrier.example \
+  --user trunkuser \
+  --caller-id +18005551212
+```
+
+That writes the PJSIP trunk: a UDP registration to the carrier, digest authentication, G.711 audio, NAT handling, and an inbound match that rings the desk. Add `--auth-user` when the carrier's authorization username differs from the SIP username. Add `--from-user` when the carrier expects a specific caller number in the From header. Add `--transport tls` for a trunk on port 5061. Add `--no-register` when the carrier authenticates by this server's IP instead of a password. The password stays in `/etc/asterisk/trunk.secret`. It is not saved in the desk.
+
+Confirm the trunk with:
+
+```bash
+sudo asterisk -rx "pjsip show registrations"
+sudo asterisk -rx "pjsip show endpoint trunk"
+```
+
+A registered trunk shows `Registered`. Then a call from the desk dials out that trunk, and a call to the carrier number rings the browser.
+
+Audio uses UDP ports 10000–10100. The trunk uses UDP 5060. Both are opened on this server. The WebSocket itself is not public; Caddy terminates `wss://sip.yourdomain.com/ws` and forwards it locally. One browser at a time holds the extension. A second sign-in takes the line.
+
+Use a 4 GB server if you can. A 2 GB server can run the site and one or two calls, but it is tight.
+
 ## Later updates
 
 ```bash

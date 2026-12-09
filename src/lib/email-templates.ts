@@ -1084,7 +1084,7 @@ export function defaultApplicationCopy(input: { leadName: string; company: strin
       ? "Your personalized application link is valid for **48 hours from the time this email is sent.**"
       : "Your certificate application is ready. This personal link expires 48 hours after this email is sent.",
     instruction: promo
-      ? "Please use the button below to access your application. **There is no need to create a password.** Once submitted, your advisor will coordinate the remaining account-opening process."
+      ? "Please use the button below to access your application. Once submitted, your advisor will coordinate the remaining account-opening process."
       : "Use the button below before the link expires.",
     codeNote: "Enter this code on your application to apply the promotional rate.",
     followUp: promo
@@ -1462,12 +1462,12 @@ export function defaultExtensionCopy(): ExtensionCopy {
   return {
     subject: "Important Reminder: Current Promotional CD Rates – Limited Time Remaining",
     announce: "I wanted to reach out with an important reminder regarding our **current Promotional CD Rates.**",
-    base: "We are extending the opportunity through the **end of this week** for clients interested in taking advantage of the current promotional terms. If you are considering moving forward, this would be an ideal time to begin the account-opening process so we can work toward securing the promotional rate while the offer remains available.",
-    flexibility: "**The good news is that you do not necessarily need to have your funds ready to transfer by the end of the week.** If you need additional time to arrange the funding after your account has been established and the promotional rate secured, we can discuss accommodating an extended funding timeframe.",
+    base: "We are extending the opportunity through the **end of next week** for clients interested in taking advantage of the current promotional terms. If you are considering moving forward, this would be an ideal time to begin the account-opening process so we can work toward securing the promotional rate while the offer remains available.",
+    flexibility: "**The good news is that you do not necessarily need to have your funds ready to transfer by the end of next week.** If you need additional time to arrange the funding after your account has been established and the promotional rate secured, we can discuss accommodating an extended funding timeframe.",
     opportunity: "For your convenience, I have included the application information and promotional code below.",
     contact: "Please make note of the promotional code, as it will be requested during the application process.",
     urgency: "Once your application has been received and processed, we can proceed with establishing your account and securing the applicable promotional rate, subject to the promotional terms. From there, we can coordinate the funding timeline if you require additional time to arrange your transfer.",
-    closing: "With the promotional opportunity available through the end of this week, I would encourage you to begin the application process at your earliest convenience if you would like to take advantage of the current rates.\n\nIf you have any questions, need assistance completing the application, or would like to discuss additional time for funding, please feel free to reply to this email. We would be happy to work with you to coordinate the next steps.\n\nThank you for your time and consideration. We appreciate the opportunity to assist you.",
+    closing: "With the promotional opportunity available through the end of next week, I would encourage you to begin the application process at your earliest convenience if you would like to take advantage of the current rates.\n\nIf you have any questions, need assistance completing the application, or would like to discuss additional time for funding, please feel free to reply to this email. We would be happy to work with you to coordinate the next steps.\n\nThank you for your time and consideration. We appreciate the opportunity to assist you.",
   };
 }
 
@@ -1521,7 +1521,7 @@ export function extensionLetter(input: { leadName: string; company: string; advi
   <title>${escapeHtml(subject)}</title>
 </head>
 <body style="margin:0; padding:0; background:#f2f5f8; font-family:Arial, Helvetica, sans-serif; color:#1a1a1a;">
-  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">The current promotional CD rates remain available through the end of this week.</div>
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">The current promotional CD rates remain available through the end of next week.</div>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f2f5f8;">
     <tr><td align="center" style="padding:20px 10px;">
       <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="max-width:640px; width:100%; background:#ffffff;">

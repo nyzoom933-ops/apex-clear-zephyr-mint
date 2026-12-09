@@ -1,0 +1,45 @@
+; Copy to /etc/asterisk/pjsip_trunk.conf only after a carrier gives you a SIP trunk.
+; Prefer: sudo bash deploy/asterisk-trunk.sh trunk.example.com username 'password' +18005551212
+; Do not put this password in the desk. The desk only stores the browser extension.
+
+[carrier-auth]
+type=auth
+auth_type=userpass
+username=TRUNK_USERNAME
+password=TRUNK_PASSWORD
+
+[carrier-reg]
+type=registration
+transport=transport-udp
+outbound_auth=carrier-auth
+server_uri=sip:trunk.example.com
+client_uri=sip:TRUNK_USERNAME@trunk.example.com
+contact_user=desk
+retry_interval=60
+expiration=300
+
+[carrier]
+type=aor
+contact=sip:trunk.example.com
+qualify_frequency=60
+
+[carrier]
+type=endpoint
+transport=transport-udp
+context=from-carrier
+disallow=all
+allow=ulaw,alaw
+outbound_auth=carrier-auth
+aors=carrier
+from_user=TRUNK_USERNAME
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+timers=no
+dtmf_mode=rfc4733
+
+[carrier]
+type=identify
+endpoint=carrier
+match=203.0.113.10
