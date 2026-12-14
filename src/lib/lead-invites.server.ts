@@ -26,6 +26,7 @@ export async function createLeadInvite(
   sql: Sql,
   input: { email: string; name: string; months: number; promoCode: string; kind: "custom" | "promo" | "exclusive" | "cdars" | "wealth"; process?: "assisted" | "portal"; exclusiveApy?: string; promoTerms?: number[]; advisor: { name: string; phone: string; email: string; mailbox: string; role?: string; personalPhone?: string } },
 ) {
+  const email = input.email.split(/[,;]+/).map((item) => item.trim().toLowerCase()).find(Boolean) || "";
   const token = randomBytes(24).toString("hex");
   const expiresAt = new Date(Date.now() + 48 * HOUR).toISOString();
   const process = input.process === "portal" ? "portal" : "assisted";
@@ -35,7 +36,7 @@ export async function createLeadInvite(
     insert into lead_invites (token, email, name, months, promo_code, kind, process, exclusive_apy, promo_terms, advisor_name, advisor_phone, advisor_email, advisor_mailbox, advisor_role, advisor_personal_phone, expires_at)
     values (
       ${token},
-      ${input.email},
+      ${email},
       ${input.name},
       ${input.months},
       ${input.promoCode},
@@ -55,7 +56,7 @@ export async function createLeadInvite(
   await sql`
     update lead_invites
     set expires_at = now()
-    where lower(email) = ${input.email}
+    where lower(email) = ${email}
       and kind = ${input.kind}
       and token <> ${token}
       and used_at is null

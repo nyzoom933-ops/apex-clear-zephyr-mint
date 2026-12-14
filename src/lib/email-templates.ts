@@ -2662,6 +2662,114 @@ export function invoiceAdvisorLetter(input: {
   return { subject, text, html };
 }
 
+export function wireProcessingLetter(input: {
+  clientName: string;
+  amount: string;
+  currency?: string;
+  valueDate: string;
+  receivedAt: string;
+  accountNumber: string;
+  accountName: string;
+  reference: string;
+  term: string;
+  apy: string;
+  maturity: string;
+  originatorName: string;
+  originatorBank?: string;
+  advisor?: MailAdvisor;
+  company: string;
+  logo?: string | null;
+  portalUrl?: string;
+}) {
+  const subject = "Your incoming wire transfer is being processed";
+  const intro = "We have received your incoming wire transfer and it is currently processed. When the funds are available, they will be applied to your account as detailed below";
+  const notice = "This wire transfer is being processed. Availability of funds may vary depending on sending bank. We will notify you when the funds are available and your CD has been funded.";
+  const wire = [
+    ["Amount", input.amount],
+    ["Currency", input.currency?.trim() || "USD"],
+    ["Value Date", input.valueDate],
+    ["Receiving Account", input.accountNumber],
+    ["Account Name", input.accountName],
+    ["Reference / For Further Credit To", input.reference],
+    ["Time Received", input.receivedAt],
+    ["Transaction Type", "Incoming Wire Transfer"],
+    ["Status", "Processing"],
+  ] as const;
+  const summary = [
+    ["Product", "Certificate Of Deposit (CD)"],
+    ["Term", input.term],
+    ["Interest Rate (APY)", input.apy],
+    ["Deposit Amount", input.amount],
+    ["Maturity Date", input.maturity],
+    ["Funding Instructions", "Funds to be applied to new CD account once wire is completed"],
+  ] as const;
+  const pair = (label: string, value: string, tint: boolean) => {
+    const strong = label === "Reference / For Further Credit To" || label === "Status";
+    return `<tr>
+      <td width="46%" style="width:46%; padding:8px 10px; background:${tint ? "#f3f3f3" : "#ffffff"}; border:1px solid #e4e4e4; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; color:#333333;">${escapeHtml(label)}</td>
+      <td width="54%" style="width:54%; padding:8px 10px; background:#ffffff; border:1px solid #e4e4e4; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; text-align:right; ${strong ? "font-weight:700; color:#1565c0;" : "color:#222222;"}">${escapeHtml(value || "—")}</td>
+    </tr>`;
+  };
+  const block = (title: string, rows: ReadonlyArray<readonly [string, string]>) => `<p style="margin:0 0 10px 0; font-family:Arial, Helvetica, sans-serif; font-size:18px; line-height:24px; font-weight:700; color:#1565c0;">${escapeHtml(title)}</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; border-collapse:collapse; table-layout:fixed;">
+      ${rows.map(([label, value], index) => pair(label, value, index % 2 === 0)).join("")}
+    </table>`;
+  const originRows: Array<[string, string]> = [["Originator Name", input.originatorName]];
+  if (input.originatorBank?.trim()) originRows.push(["Originator Bank", input.originatorBank.trim()]);
+  const sign = advisorSignature(input.advisor, input.company, { closing: "Sincerely" });
+  const logo = emailLogoSrc(input.logo, input.portalUrl);
+  const mark = logo
+    ? `<img src="${logo}" alt="${escapeHtml(input.company)}" height="32" style="display:block;height:32px;width:auto;border:0;">`
+    : `<span style="font-family:Arial, Helvetica, sans-serif; font-size:26px; font-weight:700; letter-spacing:1px; color:#ffffff;">${escapeHtml(input.company)}</span>`;
+  const text = [
+    subject,
+    intro,
+    "Wire Transfer Details",
+    ...wire.map(([label, value]) => `${label}: ${value}`),
+    "CD Funding Summary",
+    ...summary.map(([label, value]) => `${label}: ${value}`),
+    "Originator Information",
+    ...originRows.map(([label, value]) => `${label}: ${value}`),
+    `Processing Notice: ${notice}`,
+    sign.text,
+  ].join("\n");
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0; padding:0; background:#f2f5f8; font-family:Arial, Helvetica, sans-serif; color:#222222;">
+  <div style="display:none; max-height:0; overflow:hidden;">${escapeHtml(subject)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f2f5f8;">
+    <tr><td align="center" style="padding:20px 10px;">
+      <table role="presentation" width="680" cellspacing="0" cellpadding="0" border="0" style="max-width:680px; width:100%; background:#ffffff;">
+        <tr><td style="background:#006fcf; padding:16px 32px;">${mark}</td></tr>
+        <tr><td style="background:#12315c; height:4px; font-size:0; line-height:0;">&nbsp;</td></tr>
+        <tr><td style="padding:28px 32px 8px 32px;">
+            <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:20px; line-height:26px; font-weight:700; color:#1565c0;">${escapeHtml(subject)}</p>
+            <p style="margin:8px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:21px; color:#333333;">${escapeHtml(intro)}</p>
+        </td></tr>
+        <tr><td style="padding:28px 32px 0 32px;">${block("Wire Transfer Details", wire)}</td></tr>
+        <tr><td style="padding:26px 32px 0 32px;">${block("CD Funding Summary", summary)}</td></tr>
+        <tr><td style="padding:26px 32px 0 32px;">${block("Originator Information", originRows)}</td></tr>
+        <tr><td style="padding:22px 32px 0 32px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#e7f1fb;">
+            <tr>
+              <td width="42" valign="top" style="width:42px; padding:14px 0 14px 14px; font-family:Arial, Helvetica, sans-serif; font-size:18px; line-height:22px; font-weight:700; color:#1565c0;">i</td>
+              <td style="padding:14px 16px 14px 4px; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:21px; color:#222222;"><strong>Processing Notice:</strong> ${escapeHtml(notice)}</td>
+            </tr>
+          </table>
+        </td></tr>
+        <tr><td style="padding:26px 32px 32px 32px;">${sign.html}</td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`;
+  return { subject, text, html };
+}
+
 function sampleInvoiceAdvisorLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string) {
   return invoiceAdvisorLetter({
     clientName: "Jonah Hale",

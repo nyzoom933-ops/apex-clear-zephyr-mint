@@ -133,7 +133,17 @@ async function requireOwnLead(advisorId: string, email: string) {
   if (actor.role !== "advisor") return actor;
   if (advisorId !== actor.advisorId) throw new Error("You can only send from your own mailbox.");
   const { getSql } = await import("@/lib/db");
-  const rows = await (await getSql())<{ id: string }>`select id from crm_leads where lower(email) = ${email.trim().toLowerCase()} and advisor_id = ${actor.advisorId} limit 1`;
+  const wanted = email.trim().toLowerCase();
+  const primary = wanted.split(/[,;]/)[0]?.trim() || wanted;
+  const rows = await (await getSql())<{ id: string }>`
+    select id from crm_leads
+    where advisor_id = ${actor.advisorId}
+      and (
+        lower(email) = ${wanted}
+        or ${primary} = any(regexp_split_to_array(lower(email), '\\s*[,;]\\s*'))
+      )
+    limit 1
+  `;
   if (!rows[0]) throw new Error("That lead is not assigned to you.");
   return actor;
 }
@@ -253,11 +263,13 @@ export const submitApplication = createServerFn({ method: "POST" })
     const email = data.email.trim().toLowerCase();
     const inviteToken = data.inviteToken?.trim() || "";
     let invited: { months: number; promoCode: string; kind: string; exclusiveApy: string; process: "assisted" | "portal"; advisorName: string; advisorMailbox: string; promoTerms: number[] } | null = null;
+    let leadContact: { email: string; name: string } | null = null;
     if (inviteToken) {
       const { readLeadInvite } = await import("@/lib/lead-invites.server");
       const invite = await readLeadInvite(sql, inviteToken);
       if (invite.status !== "open") throw new Error("This application link has expired.");
       invited = { months: invite.months, promoCode: invite.promoCode, kind: invite.kind, exclusiveApy: invite.exclusiveApy || "", process: invite.process, advisorName: invite.advisorName, advisorMailbox: invite.advisorMailbox, promoTerms: invite.promoTerms || [] };
+      leadContact = { email: invite.email.trim().toLowerCase(), name: invite.name.trim() };
     }
     const assisted = invited?.process === "assisted";
     if (assisted && !(invited?.advisorMailbox || "").trim()) throw new Error("This link has no advisor mailbox. Ask your advisor for a new one.");
@@ -288,6 +300,7 @@ export const submitApplication = createServerFn({ method: "POST" })
     const amountError = invited?.kind === "cdars" ? cdarsAmountError(stored.preferredAmount || "") : dollarInputError(stored.preferredAmount || "", invited?.kind === "exclusive" ? false : promoMonths(offer).includes(months));
     if (amountError) throw new Error(amountError);
     const name = [stored.firstName, stored.middleName, stored.surname].filter(Boolean).join(" ");
+    if (leadContact?.email && leadContact.name) Object.assign(stored, { leadEmail: leadContact.email, leadName: leadContact.name });
     const passwordHash = assisted ? null : await hashPassword(data.password);
     await sql`
       insert into applications (id, applicant_name, email, account_type, currency, payload, password_hash)
@@ -444,6 +457,8 @@ export const submitWealthApplication = createServerFn({ method: "POST" })
       incomeRange: clean(data.income, 80),
       pep: data.pep ? "Yes" : "No",
       selectedOffer,
+      leadEmail: invite.email.trim().toLowerCase(),
+      leadName: invite.name.trim(),
     };
     const { password: _password, confirmPassword: _confirm, inviteToken: _token, ...payload } = stored;
     void _password;
@@ -557,16 +572,16 @@ export const setApplicationStatus = createServerFn({ method: "POST" })
     }
     await sql`update applications set status = ${data.status} where id = ${data.id}`;
     const email = String(rows[0].email).trim().toLowerCase();
-    if (data.silent || data.status !== "approved") {
-      if (data.status === "approved") {
-        await sql`
-          insert into investor_users (email, password_hash, application_id)
-          values (${email}, ${rows[0].password_hash}, ${data.id})
-          on conflict (email) do update
-          set password_hash = excluded.password_hash, application_id = excluded.application_id
-        `;
-        return { ok: true as const, loginEmail: email, assisted: false as const };
-      }
+    if (data.status === "approved" && data.silent) {
+      await sql`
+        insert into investor_users (email, password_hash, application_id)
+        values (${email}, ${rows[0].password_hash}, ${data.id})
+        on conflict (email) do update
+        set password_hash = excluded.password_hash, application_id = excluded.application_id
+      `;
+      return { ok: true as const, loginEmail: email, assisted: false as const };
+    }
+    if (data.status !== "approved") {
       if (!data.silent) {
         const step: MailStep = data.status === "hold" ? "application_hold" : "application_pending";
         await sendStep(sql, {
@@ -707,6 +722,134 @@ export const sendApplicationApproved = createServerFn({ method: "POST" })
     return { ok: true as const, loginEmail: email, mode: data.mode, portal: !assisted as boolean };
   });
 
+function leadPhoneKey(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
+function leadEmails(value: string): { ok: true; list: string[] } | { ok: false; error: string } {
+  const parts = String(value || "").split(/[,;]+/).map((item) => item.trim().toLowerCase()).filter(Boolean);
+  if (parts.length > 5) return { ok: false, error: "Use no more than 5 email addresses." };
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const email of parts) {
+    if (seen.has(email)) continue;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) return { ok: false, error: "Enter each email, separated by a comma." };
+    seen.add(email);
+    list.push(email);
+  }
+  return { ok: true, list };
+}
+
+function leadAddress(value: string) {
+  const parsed = leadEmails(value);
+  return parsed.ok && parsed.list.length ? parsed.list.join(", ") : "";
+}
+
+function requireLeadEmails(value: string) {
+  const parsed = leadEmails(value);
+  if (!parsed.ok || !parsed.list.length) throw new Error(parsed.ok ? "Enter the lead's email." : parsed.error);
+  return parsed.list.join(", ");
+}
+
+async function crmLeadByEmail(sql: Sql, email: string) {
+  const address = leadAddress(email);
+  if (!address) return null;
+  const primary = address.split(", ")[0];
+  await ensureCrmLeads(sql);
+  const leads = await sql<{ name: string; email: string }>`
+    select name, email from crm_leads
+    where name <> '' and email <> ''
+      and (
+        lower(email) = ${address}
+        or ${primary} = any(regexp_split_to_array(lower(email), '\\s*[,;]\\s*'))
+      )
+    order by received_at desc
+    limit 1
+  `;
+  const lead = leads[0];
+  const found = leadAddress(lead?.email || "");
+  const name = lead?.name?.trim() || "";
+  return found && name ? { name, email: found } : null;
+}
+
+async function leadRecipientList(sql: Sql, email: string) {
+  const direct = leadAddress(email);
+  const primary = (direct || email).split(",")[0]?.trim().toLowerCase() || "";
+  if (!primary) return email.trim();
+  await ensureCrmLeads(sql);
+  const leads = await sql<{ email: string }>`
+    select email from crm_leads
+    where email <> ''
+      and ${primary} = any(regexp_split_to_array(lower(email), '\\s*[,;]\\s*'))
+    order by received_at desc
+    limit 1
+  `;
+  return leadAddress(leads[0]?.email || "") || direct || primary;
+}
+
+async function resolveApplicationLead(sql: Sql, id: string) {
+  const rows = await sql<{ email: string; payload: ApplicationPayload | string; submitted_at: string | Date }>`
+    select email, payload, submitted_at from applications where id = ${id}
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Application not found.");
+  const payload = (typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload) as ApplicationPayload & { leadEmail?: string; leadName?: string };
+  const saved = await crmLeadByEmail(sql, payload.leadEmail || "");
+  if (saved) return saved;
+  const sameAddress = await crmLeadByEmail(sql, row.email || "");
+  if (sameAddress) return sameAddress;
+  const phone = leadPhoneKey(payload.phone || "");
+  if (phone) {
+    const leads = await sql<{ name: string; email: string }>`
+      select name, email from crm_leads
+      where name <> '' and email <> '' and right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${phone}
+      order by received_at desc
+      limit 1
+    `;
+    const found = leadAddress(leads[0]?.email || "");
+    const name = leads[0]?.name?.trim() || "";
+    if (found && name) return { name, email: found };
+  }
+  const submitted = new Date(row.submitted_at);
+  if (!Number.isNaN(submitted.getTime())) {
+    const start = new Date(submitted.getTime() - 20000).toISOString();
+    const end = new Date(submitted.getTime() + 20000).toISOString();
+    try {
+      const invites = await sql<{ email: string; name: string }>`
+        select email, name from lead_invites
+        where used_at is not null and used_at >= ${start} and used_at <= ${end}
+      `;
+      if (invites.length === 1) {
+        const fromLead = await crmLeadByEmail(sql, invites[0].email || "");
+        if (fromLead) return fromLead;
+        const email = leadAddress(invites[0].email || "");
+        const name = invites[0].name?.trim() || "";
+        if (email && name) return { name, email };
+      }
+    } catch {
+      // Older databases may not have lead invites yet.
+    }
+  }
+  const savedEmail = leadAddress(payload.leadEmail || "");
+  const savedName = payload.leadName?.trim() || "";
+  if (savedEmail && savedName) return { name: savedName, email: savedEmail };
+  throw new Error("No lead with a name and email matches this application.");
+}
+
+export const applicationLeadContact = createServerFn({ method: "GET" })
+  .validator((input: { id?: string }) => {
+    const id = (input?.id || "").trim();
+    if (!id) throw new Error("Application not found.");
+    return { id };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    return resolveApplicationLead(sql, data.id);
+  });
+
 export const requestApplicationDocuments = createServerFn({ method: "POST" })
   .validator((input: { id: string; advisorId: string; subject: string; message: string }) => {
     const id = (input.id || "").trim();
@@ -722,24 +865,16 @@ export const requestApplicationDocuments = createServerFn({ method: "POST" })
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
-    const rows = await sql<{ email: string; applicant_name: string; status: string }>`
-      select email, applicant_name, status from applications where id = ${data.id}
+    const rows = await sql<{ status: string }>`
+      select status from applications where id = ${data.id}
     `;
     const row = rows[0];
     if (!row) throw new Error("Application not found.");
     if (row.status === "approved") throw new Error("This application is already approved.");
-    const email = String(row.email).trim().toLowerCase();
-    await ensureCrmLeads(sql);
-    const leads = await sql<{ name: string }>`
-      select name from crm_leads
-      where lower(email) = ${email} and name <> ''
-      order by received_at desc
-      limit 1
-    `;
-    const name = leads[0]?.name?.trim() || row.applicant_name;
+    const lead = await resolveApplicationLead(sql, data.id);
     await sendAdvisorClientLetter(sql, {
-      to: email,
-      name,
+      to: lead.email,
+      name: lead.name,
       subject: data.subject,
       message: data.message,
       step: "documents_requested",
@@ -747,8 +882,43 @@ export const requestApplicationDocuments = createServerFn({ method: "POST" })
       advisorId: data.advisorId,
     });
     const { sendTelegramNotice } = await import("@/lib/mail.server");
-    await sendTelegramNotice(sql, `Documents requested from ${name}`, `${name} (${email}) was asked to send identification and proof of address before approval.\n\n${data.message}`).catch(() => undefined);
-    return { ok: true as const, email };
+    await sendTelegramNotice(sql, `Documents requested from ${lead.name}`, `${lead.name} (${lead.email}) was asked to send identification and proof of address before approval.\n\n${data.message}`).catch(() => undefined);
+    return { ok: true as const, email: lead.email, name: lead.name };
+  });
+
+export const confirmApplicationDocuments = createServerFn({ method: "POST" })
+  .validator((input: { id: string; advisorId: string; subject: string; message: string }) => {
+    const id = (input.id || "").trim();
+    const advisorId = (input.advisorId || "").trim();
+    const subject = (input.subject || "").trim().slice(0, 200);
+    const message = (input.message || "").trim().slice(0, 4000);
+    if (!id) throw new Error("Application not found.");
+    if (!advisorId) throw new Error("Choose an advisor.");
+    if (!subject || !message) throw new Error("Add a subject and a message.");
+    return { id, advisorId, subject, message };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const rows = await sql<{ status: string }>`
+      select status from applications where id = ${data.id}
+    `;
+    if (!rows[0]) throw new Error("Application not found.");
+    if (rows[0].status === "approved") throw new Error("This application is already approved.");
+    const lead = await resolveApplicationLead(sql, data.id);
+    await sendAdvisorClientLetter(sql, {
+      to: lead.email,
+      name: lead.name,
+      subject: data.subject,
+      message: data.message,
+      step: "documents_received",
+      relatedId: data.id,
+      advisorId: data.advisorId,
+    });
+    const { sendTelegramNotice } = await import("@/lib/mail.server");
+    await sendTelegramNotice(sql, `Documents received from ${lead.name}`, `${lead.name} (${lead.email}) was sent confirmation that the identification documents were received. The application was not approved.`).catch(() => undefined);
+    return { ok: true as const, email: lead.email, name: lead.name };
   });
 
 export const correctApplicationName = createServerFn({ method: "POST" })
@@ -782,6 +952,42 @@ export const correctApplicationName = createServerFn({ method: "POST" })
       await sql`update crm_leads set name = ${name} where lower(email) = ${email} and name = ${previous}`;
     }
     return { ok: true as const, name };
+  });
+
+export const correctApplicationAddress = createServerFn({ method: "POST" })
+  .validator((input: { id: string; street?: string; apt?: string; city?: string; region?: string; postal?: string; country?: string }) => {
+    const clean = (value: string | undefined, max: number) => (value || "").trim().replace(/\s+/g, " ").slice(0, max);
+    const street = clean(input.street, 120);
+    const apt = clean(input.apt, 40);
+    const city = clean(input.city, 80);
+    const region = clean(input.region, 80);
+    const postal = clean(input.postal, 20);
+    const country = clean(input.country, 80);
+    if (!street || !city) throw new Error("Enter the street and city.");
+    if (!input.id?.trim()) throw new Error("Application not found.");
+    return { id: input.id.trim(), street, apt, city, region, postal, country };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const rows = await sql<{ email: string; payload: ApplicationPayload | string }>`
+      select email, payload from applications where id = ${data.id}
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("Application not found.");
+    const email = String(row.email || "").trim().toLowerCase();
+    const matches = email
+      ? await sql<{ id: string; payload: ApplicationPayload | string }>`
+          select id, payload from applications where lower(email) = ${email}
+        `
+      : rows;
+    const address = { street: data.street, apt: data.apt, city: data.city, region: data.region, postal: data.postal, country: data.country };
+    for (const item of matches) {
+      const current = typeof item.payload === "string" ? (JSON.parse(item.payload) as ApplicationPayload) : item.payload;
+      await sql`update applications set payload = ${JSON.stringify({ ...current, ...address })}::jsonb where id = ${item.id}`;
+    }
+    return { ok: true as const, ...address };
   });
 
 export const deleteApplication = createServerFn({ method: "POST" })
@@ -2061,8 +2267,9 @@ export const saveExistingActiveCd = createServerFn({ method: "POST" })
     await ensureCrmLeads(sql);
     const leads = await sql<{ name: string; email: string }>`select name, email from crm_leads where id = ${data.leadId} limit 1`;
     const lead = leads[0];
-    const email = (lead?.email || "").trim().toLowerCase();
-    if (!lead || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Choose a lead with an email address.");
+    const addresses = leadAddress(lead?.email || "");
+    if (!lead || !addresses) throw new Error("Choose a lead with an email address.");
+    const email = addresses.split(", ")[0];
     const advisors = await sql<{ id: string }>`select id from advisors where id = ${data.advisorId}`;
     if (!advisors[0]) throw new Error("Choose an advisor.");
     const types = await sql<{ id: string }>`select id from investment_types where id = 'cd'`;
@@ -2137,7 +2344,7 @@ export const saveExistingActiveCd = createServerFn({ method: "POST" })
         portalUrl: settings.find((row) => row.key === "public_domain")?.value || "",
       });
       await sendAdvisorClientLetter(sql, {
-        to: email,
+        to: addresses,
         name,
         advisorId: data.advisorId,
         subject: letter.subject,
@@ -2341,9 +2548,8 @@ function leadCc(input: { cc?: string }) {
 export const sendLeadIntro = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; copy?: LeadCopy | null; rateMonths?: number[] }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const clip = (value: string | undefined, max: number) => (value || "").trim().slice(0, max);
     const copy = input.copy
@@ -2414,9 +2620,8 @@ export const sendLeadIntro = createServerFn({ method: "POST" })
 export const sendLeadExtension = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; copy?: import("@/lib/email-templates").ExtensionCopy | null; promoCode?: string }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const clip = (value: string | undefined, max: number) => (value || "").trim().slice(0, max);
     const copy = input.copy
@@ -2493,9 +2698,8 @@ export const sendLeadExtension = createServerFn({ method: "POST" })
 export const sendLeadExclusive = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; copy?: import("@/lib/email-templates").ExclusiveCopy | null; rateMonths?: number[]; fdicStyle?: "added" | "standard" }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const clip = (value: string | undefined, max: number) => (value || "").trim().slice(0, max);
     const copy = input.copy
@@ -2637,9 +2841,8 @@ async function assignExclusivePromoCodes(sql: Sql) {
 export const sendLeadHtr = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; copy?: import("@/lib/email-templates").HtrCopy | null; schedule?: boolean }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const clip = (value: string | undefined, max: number) => (value || "").trim().slice(0, max);
     const copy = input.copy
@@ -2845,9 +3048,8 @@ export const listCallRequests = createServerFn({ method: "GET" })
 export const sendLeadFollowup = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; copy?: import("@/lib/email-templates").FollowupCopy | null }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const clip = (value: string | undefined, max: number) => (value || "").trim().slice(0, max);
     const copy = input.copy
@@ -2937,9 +3139,8 @@ export const sendLeadFollowup = createServerFn({ method: "POST" })
 export const sendLeadPromoReminder = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; copy?: import("@/lib/email-templates").FollowupCopy | null }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const clip = (value: string | undefined, max: number) => (value || "").trim().slice(0, max);
     const copy = input.copy
@@ -3031,12 +3232,11 @@ export const sendLeadPromoReminder = createServerFn({ method: "POST" })
 export const sendLeadAccountReady = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; amount: string; apy: string; months: number }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     const amount = input.amount.trim();
     const apy = input.apy.trim().replace(/\s*APY/i, "");
     const months = Math.round(Number(input.months));
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const cleaned = amount.replace(/[$\s]/g, "");
     const grouped = cleaned.includes(",") ? /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/ : /^\d+(\.\d{1,2})?$/;
@@ -3093,8 +3293,7 @@ export const sendLeadAccountReady = createServerFn({ method: "POST" })
 
 export const applicationAccountTerms = createServerFn({ method: "POST" })
   .validator((input: { email: string }) => {
-    const email = input.email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
+    const email = requireLeadEmails(input.email);
     return { email };
   })
   .handler(async ({ data }) => {
@@ -3152,9 +3351,8 @@ export const getCdarsRates = createServerFn({ method: "GET" }).handler(async () 
 export const sendLeadCdars = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; rates?: { months: number; apy: string }[] }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     const rates = input.rates ? normalizeCdarsRates(input.rates) : null;
     if (rates && !cdarsRatesReady(rates)) throw new Error("Enter an APY for the 1-, 3-, 6-, and 12-month CDARS terms.");
@@ -3218,9 +3416,8 @@ export const sendLeadCdars = createServerFn({ method: "POST" })
 export const sendLeadCdarsIntro = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; rates?: { months: number; apy: string }[] }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     return { advisorId: input.advisorId, name, email, rates: input.rates ? normalizeCdarsRates(input.rates) : null, cc: leadCc(input) };
   })
@@ -3299,9 +3496,8 @@ export const saveBrokeredOffers = createServerFn({ method: "POST" })
 export const sendLeadWealth = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; cc?: string; offers?: unknown }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     return { advisorId: input.advisorId, name, email, cc: leadCc(input), offers: Array.isArray(input.offers) ? input.offers : null };
   })
@@ -3364,11 +3560,10 @@ export const sendLeadWealth = createServerFn({ method: "POST" })
 export const sendLeadExclusiveApplication = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; months: number; apy: string; process?: "assisted" | "portal" }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     const months = Math.round(Number(input.months));
     const apy = input.apy.trim().replace(/\s*APY/i, "");
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     if (!Number.isFinite(months) || months < 1 || months > 120) throw new Error("Enter a term between 1 and 120 months.");
     if (!/^\d+(\.\d{1,3})?%?$/.test(apy)) throw new Error("Enter the exclusive rate, such as 5.25%.");
@@ -3438,11 +3633,10 @@ export const sendLeadExclusiveApplication = createServerFn({ method: "POST" })
 export const sendLeadApplication = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; months: number; kind?: "custom" | "promo"; process?: "assisted" | "portal"; copy?: ApplicationCopy | null; rateMonths?: number[] }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const email = requireLeadEmails(input.email);
     const kind = input.kind === "promo" ? "promo" : "custom";
     const months = kind === "promo" ? 0 : Number(input.months);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the lead's email.");
     if (!input.advisorId) throw new Error("Select an advisor.");
     if (kind === "custom" && (!Number.isFinite(months) || months <= 0)) throw new Error("Choose a certificate term.");
     const clip = (value: string | undefined, max: number) => (value || "").trim().slice(0, max);
@@ -3770,8 +3964,9 @@ export const listCrmLeads = createServerFn({ method: "GET" })
       where.push(`advisor_id = $${params.length}`);
     }
     if (data.query) {
-      params.push(`%${data.query}%`);
-      where.push(`(name ilike $${params.length} or email ilike $${params.length} or phone ilike $${params.length} or lead_number ilike $${params.length})`);
+      params.push(`%${data.query.toLowerCase()}%`);
+      const mark = `$${params.length}`;
+      where.push(`(name ilike ${mark} or phone ilike ${mark} or lead_number ilike ${mark} or exists (select 1 from regexp_split_to_table(lower(email), '\\s*[,;]\\s*') as address where address <> '' and address ilike ${mark}))`);
     }
     if (data.source) {
       params.push(data.source);
@@ -4287,9 +4482,10 @@ async function readIntroOpens(sql: Sql, trash: boolean, range?: { from?: string 
 export const saveCrmLead = createServerFn({ method: "POST" })
   .validator((input: CrmLead) => {
     const name = input.name.trim().replace(/\s+/g, " ");
-    const email = input.email.trim().toLowerCase();
+    const parsed = leadEmails(input.email);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const email = parsed.list.join(", ");
     if (name.length < 2) throw new Error("Enter the lead's name.");
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email or leave it blank.");
     const received = new Date(input.receivedAt || Date.now());
     if (Number.isNaN(received.getTime())) throw new Error("Enter when the lead was received.");
     const clip = (value: string) => (value || "").trim().slice(0, 240);
@@ -4353,7 +4549,11 @@ function cleanLeadImport(input: { leads?: Array<Record<string, string>>; advisor
   return {
     leads: rows.map((row) => ({
       name: clip(row?.name, 120),
-      email: clip(row?.email, 180).toLowerCase(),
+      email: (() => {
+        const raw = clip(row?.email, 800);
+        const parsed = leadEmails(raw);
+        return parsed.ok ? parsed.list.join(", ") : raw.toLowerCase();
+      })(),
       phone: clip(row?.phone),
       amount: clip(row?.amount),
       term: clip(row?.term),
@@ -4403,9 +4603,9 @@ export const previewCrmLeadImport = createServerFn({ method: "POST" })
       } else if (lead.name.length < 2) {
         action = "problem";
         note = "Enter a name.";
-      } else if (lead.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)) {
+      } else if (lead.email && !leadEmails(lead.email).ok) {
         action = "problem";
-        note = "This is not a valid email.";
+        note = "Enter each email, separated by a comma.";
       } else if (lead.advisor) {
         const needle = lead.advisor.toLowerCase();
         const found = advisors.find((item) => item.name.trim().toLowerCase() === needle || item.email.trim().toLowerCase() === needle);
@@ -4465,8 +4665,8 @@ export const importCrmLeads = createServerFn({ method: "POST" })
         problems.push(`Row ${line}: enter a name.`);
         continue;
       }
-      if (lead.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)) {
-        problems.push(`Row ${line}: ${lead.email} is not a valid email.`);
+      if (lead.email && !leadEmails(lead.email).ok) {
+        problems.push(`Row ${line}: enter each email, separated by a comma.`);
         continue;
       }
       let advisorId = data.advisorId;
@@ -4509,8 +4709,9 @@ export const exportCrmLeads = createServerFn({ method: "POST" })
     const where: string[] = [];
     const params: unknown[] = [];
     if (data.query) {
-      params.push(`%${data.query}%`);
-      where.push(`(name ilike $${params.length} or email ilike $${params.length} or phone ilike $${params.length} or lead_number ilike $${params.length})`);
+      params.push(`%${data.query.toLowerCase()}%`);
+      const mark = `$${params.length}`;
+      where.push(`(name ilike ${mark} or phone ilike ${mark} or lead_number ilike ${mark} or exists (select 1 from regexp_split_to_table(lower(email), '\\s*[,;]\\s*') as address where address <> '' and address ilike ${mark}))`);
     }
     if (data.source) {
       params.push(data.source);
@@ -5672,14 +5873,9 @@ export const uploadPaymentConfirmation = createServerFn({ method: "POST" })
       returning id
     `;
     if (!rows[0]) throw new Error("The invoice has not been generated for this investment.");
-    const detail = await fundingDetail(sql, data.id);
-    await sendStep(sql, {
-      step: "payment_uploaded",
-      clientEmail: email,
-      clientName: await investorName(sql, email),
-      detail: `${await detailText(sql, detail)}\nFile: ${data.fileName.trim()}`,
-      relatedId: data.id,
-    });
+    const name = await investorName(sql, email);
+    const { sendTelegramNotice } = await import("@/lib/mail.server");
+    await sendTelegramNotice(sql, "Wire confirmation uploaded", `${name} (${email}) uploaded ${data.fileName.trim()}. Send the transfer-received email from the certificate when you are ready.`).catch(() => undefined);
     return { ok: true };
   });
 
@@ -5764,6 +5960,138 @@ export const approveEmailedPayment = createServerFn({ method: "POST" })
     `;
     if (!rows[0]) throw new Error("Generate the invoice before marking it paid.");
     return { ok: true };
+  });
+
+async function prepareTransferReceived(sql: Sql, id: string) {
+  const rows = await sql<{ id: string; email: string; status: string; advisor_id: string; signer_name: string }>`
+    select id, email, status, coalesce(advisor_id, '') as advisor_id, coalesce(signer_name, '') as signer_name
+    from fundings where id = ${id}
+  `;
+  const funding = rows[0];
+  if (!funding) throw new Error("This certificate could not be found.");
+  if (funding.status !== "instructions_sent") throw new Error("Send this while the transfer is still being processed.");
+  if (!funding.advisor_id) throw new Error("Assign an advisor before sending this letter.");
+  const advisors = await sql<{ id: string; name: string; email: string; mailbox: string; role: string; phone: string; personal_phone: string }>`
+    select id, name, email, coalesce(mailbox, '') as mailbox, coalesce(role, '') as role, coalesce(phone, '') as phone, coalesce(personal_phone, '') as personal_phone
+    from advisors where id = ${funding.advisor_id}
+  `;
+  const advisor = advisors[0];
+  const mailbox = advisor?.mailbox?.trim() || "";
+  if (!advisor || !mailbox) throw new Error("The advisor needs a verified mailbox before this letter can be sent.");
+  const name = funding.signer_name.trim() || await investorName(sql, funding.email);
+  await ensureInvoiceBillingColumn(sql);
+  const detail = await sql<{ amount: string; term_label: string; promo_apy: string; final_apy: string; reference_number: string; invoice_billing: unknown; uploaded_at: Date | string | null }>`
+    select amount, term_label, coalesce(promo_apy, '') as promo_apy, coalesce(final_apy, '') as final_apy,
+           coalesce(reference_number, '') as reference_number, invoice_billing, payment_uploaded_at as uploaded_at
+    from fundings where id = ${funding.id}
+  `;
+  const row = detail[0];
+  const apps = await sql<{ payload: ApplicationPayload | string | null }>`
+    select payload from applications where lower(email) = ${funding.email.toLowerCase()} order by submitted_at desc nulls last limit 1
+  `;
+  let payload: ApplicationPayload | null = null;
+  try {
+    payload = typeof apps[0]?.payload === "string" ? JSON.parse(apps[0].payload) as ApplicationPayload : apps[0]?.payload ?? null;
+  } catch {
+    payload = null;
+  }
+  const billing = resolveInvoiceBilling(row?.invoice_billing, name, row?.reference_number || "");
+  const rates = row?.final_apy ? { final: row.final_apy } : ratesFor(row?.term_label || "", row?.amount || "", (await loadPromo(sql)).tiers);
+  const rate = !rates.final || rates.final === "—" ? "—" : rates.final.includes("%") ? rates.final : `${rates.final}%`;
+  const months = Number((row?.term_label || "").match(/(\d+)/)?.[1] || 0);
+  const when = row?.uploaded_at ? new Date(row.uploaded_at) : new Date();
+  const stamp = wireStamp(Number.isNaN(when.getTime()) ? new Date() : when);
+  const valueIso = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(Number.isNaN(when.getTime()) ? new Date() : when);
+  const [valueYear, valueMonth, valueDay] = valueIso.split("-").map(Number);
+  const maturityIso = valueYear && valueMonth && valueDay && months
+    ? new Date(Date.UTC(valueYear, valueMonth - 1 + months, valueDay)).toISOString().slice(0, 10)
+    : valueIso;
+  const amountNumber = Number(String(row?.amount || "").replace(/[^0-9.]/g, ""));
+  const amount = Number.isFinite(amountNumber) ? amountNumber.toLocaleString("en-US", { style: "currency", currency: "USD" }) : row?.amount || "";
+  const { wireProcessingLetter, applyEmailStyle } = await import("@/lib/email-templates");
+  const { readEmailStyles, readPortalOrigin } = await import("@/lib/mail.server");
+  const settings = await sql<{ key: string; value: string }>`select key, value from site_settings where key = 'email_logo'`;
+  const letter = wireProcessingLetter({
+    clientName: name,
+    amount,
+    valueDate: stamp.date,
+    receivedAt: stamp.time,
+    accountNumber: billing.accountNumber,
+    accountName: billing.accountName,
+    reference: billing.crn,
+    term: months ? `${months} Month${months === 1 ? "" : "s"}` : row?.term_label || "",
+    apy: rate,
+    maturity: longDate(maturityIso),
+    originatorName: name.toUpperCase(),
+    originatorBank: String(payload?.bankName || "").trim().toUpperCase(),
+    advisor: {
+      name: advisor.name,
+      phone: advisor.phone,
+      email: advisor.email,
+      mailbox,
+      role: advisor.role,
+      personalPhone: advisor.personal_phone,
+    },
+    company: await readCompanyName(sql),
+    logo: settings[0]?.value || null,
+    portalUrl: await readPortalOrigin(sql),
+  });
+  const styles = await readEmailStyles(sql);
+  return {
+    funding,
+    advisor,
+    mailbox,
+    name,
+    replyTo: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(advisor.email) ? advisor.email : mailbox,
+    letter,
+    logo: settings[0]?.value || "",
+    html: applyEmailStyle(letter.html, styles.advisor, styles.colors),
+  };
+}
+
+export const previewTransferReceived = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").trim() }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const prepared = await prepareTransferReceived(await getSql(), data.id);
+    return {
+      subject: prepared.letter.subject,
+      html: prepared.html,
+      to: prepared.funding.email,
+      fromName: prepared.advisor.name,
+      fromEmail: prepared.mailbox,
+    };
+  });
+
+export const sendTransferReceived = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").trim() }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const prepared = await prepareTransferReceived(sql, data.id);
+    const { sendFromMailbox, ensureMailColumn, sendTelegramNotice, emailLogoFile } = await import("@/lib/mail.server");
+    const logoFile = emailLogoFile(prepared.logo || "");
+    const html = logoFile ? prepared.html.replace(/src="\/email-logo[^"]*"/, `src="cid:${logoFile.filename}"`) : prepared.html;
+    const sent = await sendFromMailbox(sql, {
+      to: prepared.funding.email,
+      subject: prepared.letter.subject,
+      text: prepared.letter.text,
+      html,
+      fromAddress: prepared.mailbox,
+      replyTo: prepared.replyTo,
+      replyName: prepared.advisor.name,
+      attachments: logoFile ? [logoFile] : [],
+    });
+    if (sent.delivery !== "sent") throw new Error(sent.error || "The advisor letter was not sent.");
+    await ensureMailColumn(sql);
+    await sql`
+      insert into notifications (id, audience, recipient, step, subject, body, html, related_id, delivery, resend_id, mail_status, mail_provider, advisor_id)
+      values (${crypto.randomUUID()}, 'client', ${prepared.funding.email}, 'payment_uploaded', ${prepared.letter.subject}, ${prepared.letter.text}, ${html}, ${prepared.funding.id}, 'sent', ${sent.messageId}, 'sent', ${sent.provider}, ${prepared.advisor.id})
+    `;
+    await sendTelegramNotice(sql, "Transfer received email sent", `${prepared.name} (${prepared.funding.email}) was emailed that the wire is being processed.`).catch(() => undefined);
+    return { ok: true as const, email: prepared.funding.email };
   });
 
 export const listTransactions = createServerFn({ method: "GET" }).handler(async () => {
@@ -6247,7 +6575,7 @@ export const approveInvoice = createServerFn({ method: "POST" })
       if (!data.skipEmail && !manual) {
         await sendStep(sql, {
           step: "instructions_sent",
-          clientEmail: current.email,
+          clientEmail: await leadRecipientList(sql, current.email),
           clientName: await investorName(sql, current.email),
           detail: await detailText(sql, { ...current, status: "instructions_sent" }),
           relatedId: data.id,
@@ -6655,7 +6983,7 @@ export const previewAdvisorInvoice = createServerFn({ method: "POST" })
     return {
       subject: prepared.letter.subject,
       html: applyEmailStyle(prepared.letter.html, styles.advisor, styles.colors),
-      to: prepared.row.email,
+      to: await leadRecipientList(sql, prepared.row.email),
       fromName: prepared.advisor.name,
       fromEmail: prepared.advisor.mailbox,
     };
@@ -6671,12 +6999,13 @@ export const sendAdvisorInvoice = createServerFn({ method: "POST" })
     await sql`update fundings set invoice_billing = ${JSON.stringify(data.billing)}::jsonb where id = ${data.id}`;
     const prepared = await advisorInvoiceLetter(sql, data.id);
     const { row, clientName, amount, rates, billing, link, advisor, letter } = prepared;
+    const recipients = await leadRecipientList(sql, row.email);
     await sendStep(sql, {
       step: "invoice_advisor",
-      clientEmail: row.email,
+      clientEmail: recipients,
       clientName,
       detail: letter.text,
-      adminDetail: [clientName, row.email, `${amount} @ ${rates.final}`, billing.crn ? `CRN ${billing.crn}` : "", "Invoice", link].filter(Boolean).join("\n"),
+      adminDetail: [clientName, recipients, `${amount} @ ${rates.final}`, billing.crn ? `CRN ${billing.crn}` : "", "Invoice", link].filter(Boolean).join("\n"),
       extraHtml: letter.html,
       subject: letter.subject,
       replyTo: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(advisor.email) ? advisor.email : advisor.mailbox,
@@ -6718,6 +7047,18 @@ function usDate(iso: string) {
   const [year, month, day] = iso.split("-");
   if (!year || !month || !day) return iso;
   return `${Number(month)}/${Number(day)}/${year}`;
+}
+
+function longDate(iso: string) {
+  const [year, month, day] = iso.split("-").map(Number);
+  if (!year || !month || !day) return iso;
+  return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+function wireStamp(value: Date) {
+  const date = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric" }).format(value);
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", hour12: true }).format(value);
+  return { date, time: `${time} ET` };
 }
 
 function plusMonths(iso: string, months: number) {

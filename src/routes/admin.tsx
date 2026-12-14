@@ -16,6 +16,8 @@ import {
   getMailSetup,
   approvePayment,
   approveEmailedPayment,
+  previewTransferReceived,
+  sendTransferReceived,
   listTransactions,
   previewPaymentReceipt,
   sendPaymentReceipt,
@@ -53,6 +55,7 @@ import {
   savePromo,
   setApplicationStatus,
   correctApplicationName,
+  correctApplicationAddress,
   sendApplicationApproved,
   sendPortalAccess,
   deleteApplication,
@@ -97,6 +100,8 @@ import {
   sendLeadExclusiveApplication,
   resendOpenApplication,
   requestApplicationDocuments,
+  confirmApplicationDocuments,
+  applicationLeadContact,
   updateFunding,
   downloadInvoicePdf,
   previewAdvisorInvoice,
@@ -299,8 +304,8 @@ function Cabinet({
       else if (result.loginEmail) setNotice(`Sign-in created for ${result.loginEmail}.`);
       else if (status !== "approved") setNotice("Investor sign-in removed.");
       await refresh();
-    } catch {
-      setError("Could not update this application. A login needs the password from the form.");
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "Could not update this application.");
     }
   }
   return <PhoneProvider canManage={!advisorDesk}><div className="min-h-screen"><SiteHeader eyebrow={advisorDesk ? actor.advisorName || "Advisor desk" : "Operations desk"} action={<button type="button" className={headerActionClass} onClick={() => void signOut()}>Sign out</button>} /><div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[220px_1fr]"><div className="hidden lg:block"><DeskNav tab={tab} menu={menu} onSelect={setTab} /></div><div className="min-w-0"><div className="mb-4 lg:hidden"><button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3" aria-expanded={menuOpen} aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(true)}><span className="text-sm font-semibold text-primary">{menu.flatMap(group => group.items).find(item => item.id === tab)?.label}</span><Menu className="size-5 text-primary" aria-hidden="true" /></button></div>{menuOpen ? <div className="fixed inset-0 z-40 lg:hidden"><button type="button" className="absolute inset-0 bg-primary/30" aria-label="Close menu" onClick={() => setMenuOpen(false)} /><div className="absolute inset-y-0 left-0 w-[min(100%,280px)] overflow-y-auto bg-surface p-4 shadow-xl"><div className="mb-4 flex items-center justify-between"><p className="text-sm font-semibold text-primary">Desk</p><button type="button" className="flex size-11 items-center justify-center rounded-lg border border-border" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X className="size-5" /></button></div><DeskNav tab={tab} menu={menu} onSelect={id => {
@@ -310,13 +315,13 @@ function Cabinet({
             setSelectedId(id);
             const row = (rows ?? []).find(item => item.id === id);
             setTab(row?.status === "approved" ? "clients" : "applications");
-          }} /></section> : tab === "applications" ? <section><h1 className="text-3xl font-semibold">Submitted applications</h1><p className="mt-2 text-fg">Select a row to open the full application, including the identity and address documents.</p><div className="mt-4 flex flex-wrap gap-2">{["all", "pending", "approved", "hold"].map(key => <button key={key} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (filter === key ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setFilter(key)}>{key === "all" ? "All" : key === "hold" ? "On hold" : key[0].toUpperCase() + key.slice(1)}</button>)}</div><ApplicationTable rows={visible} selectedId={selectedId} onSelect={setSelectedId} />{selected ? <ApplicationDetail row={selected} onSaved={() => void refresh()} onStatus={(status, silent) => void updateStatus(selected.id, status, silent)} onMailed={(email, mode, already) => noteApproval(email, mode, already)} onRemove={() => void removeApplication(selected.id)} /> : null}</section> : tab === "pipeline-leads" ? <PipelineLeadsPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "pipeline-opens" ? <IntroOpensPanel onApplication={lead => {
+          }} /></section> : tab === "applications" ? <section><h1 className="text-3xl font-semibold">Submitted applications</h1><p className="mt-2 text-fg">Select a row to open the full application, including the identity and address documents.</p><div className="mt-4 flex flex-wrap gap-2">{["all", "pending", "approved", "hold"].map(key => <button key={key} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (filter === key ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setFilter(key)}>{key === "all" ? "All" : key === "hold" ? "On hold" : key[0].toUpperCase() + key.slice(1)}</button>)}</div><ApplicationTable rows={visible} selectedId={selectedId} onSelect={setSelectedId} />{selected ? <ApplicationDetail row={selected} onSaved={() => void refresh()} onStatus={(status, silent) => updateStatus(selected.id, status, silent)} onMailed={(email, mode, already) => noteApproval(email, mode, already)} onRemove={() => void removeApplication(selected.id)} /> : null}</section> : tab === "pipeline-leads" ? <PipelineLeadsPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "pipeline-opens" ? <IntroOpensPanel onApplication={lead => {
             setEmailFocus({
               lead,
               kind: "promo"
             });
             setTab("leads");
-          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => void updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "phone" ? <DeskPhone /> : tab === "inbox" ? <InboxPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "leads" ? <LeadsPanel focus={emailFocus} lockedAdvisorId={advisorDesk ? actor.advisorId : ""} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel locked={advisorDesk} /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div></PhoneProvider>;
+          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "phone" ? <DeskPhone /> : tab === "inbox" ? <InboxPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "leads" ? <LeadsPanel focus={emailFocus} lockedAdvisorId={advisorDesk ? actor.advisorId : ""} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel locked={advisorDesk} /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div></PhoneProvider>;
 }
 function LetterPreview({
   html,
@@ -1573,8 +1578,7 @@ function AddExistingCd({ rows, onSaved }) {
   const [leadQuery, setLeadQuery] = useState("");
   const [leads, setLeads] = useState([]);
   const [leadId, setLeadId] = useState("");
-  const [picked, setPicked] = useState(null);
-  const [advisorId, setAdvisorId] = useState("");
+  const [advisorId, setAdvisorId] = useState(rememberedAdvisor());
   const [openedOn, setOpenedOn] = useState("");
   const [asOf, setAsOf] = useState(() => localDateInput());
   const [amount, setAmount] = useState("");
@@ -1592,6 +1596,9 @@ function AddExistingCd({ rows, onSaved }) {
     listAdvisors().then(setAdvisors).catch(() => setAdvisors([]));
     getEmailStyles().then(setStyles).catch(() => setStyles(null));
   }, []);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
   useEffect(() => {
     const query = leadQuery.trim();
     const handle = window.setTimeout(() => {
@@ -1621,7 +1628,7 @@ function AddExistingCd({ rows, onSaved }) {
     setPicked(next);
     setSavedId("");
     if (!next) return;
-    setAdvisorId(current => current || next.advisorId || "");
+    setAdvisorId(current => current || next.advisorId || rememberedAdvisor());
     setAmount(current => current || next.amount || "");
     const term = String(next.term || "").match(/\d+/)?.[0] || "";
     setMonths(current => current || term);
@@ -1708,7 +1715,7 @@ function ActiveCdDeskRow({
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
   const [asOf, setAsOf] = useState(localDateInput);
-  const [advisorId, setAdvisorId] = useState(row.advisorId || "");
+  const [advisorId, setAdvisorId] = useState(row.advisorId || rememberedAdvisor());
   const [depositCode, setDepositCode] = useState(row.depositCode || "");
   const [depositNumber, setDepositNumber] = useState(row.depositNumber || "");
   const [accountNumber, setAccountNumber] = useState(row.accountNumber || "");
@@ -1721,6 +1728,9 @@ function ActiveCdDeskRow({
   useEffect(() => {
     if (review) getEmailStyles().then(setStyles).catch(() => setStyles(null));
   }, [review]);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
   const months = Number(row.termLabel.match(/(\d+)-month/)?.[1] ?? 0);
   const base = parseApy(row.termLabel);
   const amount = Number(row.amount.replace(/[^0-9.]/g, ""));
@@ -1809,7 +1819,7 @@ function CreateClientInvestment({ advisors, onCreated }) {
   const [email, setEmail] = useState("");
   const [termId, setTermId] = useState("");
   const [amount, setAmount] = useState("");
-  const [advisorId, setAdvisorId] = useState("");
+  const [advisorId, setAdvisorId] = useState(rememberedAdvisor());
   const [skipEmail, setSkipEmail] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -1830,6 +1840,9 @@ function CreateClientInvestment({ advisors, onCreated }) {
       setOffer(promo);
     }).catch(() => setError("Clients and terms could not be loaded."));
   }, []);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
   const promoSet = new Set(promoMonths(offer || { tiers: [] }));
   const selected = terms.find(term => term.id === termId);
   async function create() {
@@ -1951,15 +1964,54 @@ function FundingRow({
         openedOn
       })}>Save</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-danger" onClick={onRemove}>Remove</button></div>{row.paymentFileName ? <PaymentReview id={row.id} name={row.paymentFileName} canReview={row.status === "instructions_sent"} onChanged={onReload} /> : row.status === "instructions_sent" ? <EmailPaymentApproval id={row.id} onChanged={onReload} /> : null}</li>;
 }
+function TransferReceivedMail({ id }) {
+  const [letter, setLetter] = useState(null);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState("");
+  async function preview() {
+    setPending("preview");
+    setError("");
+    try {
+      setLetter(await previewTransferReceived({ data: { id } }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The letter could not be prepared.");
+    } finally {
+      setPending("");
+    }
+  }
+  async function send() {
+    setPending("send");
+    setError("");
+    try {
+      await sendTransferReceived({ data: { id } });
+      setLetter(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The transfer-received email could not be sent.");
+    } finally {
+      setPending("");
+    }
+  }
+  return <Fragment>
+    <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void preview()}>{pending === "preview" ? "Preparing…" : "Preview transfer email"}</button>
+    {error ? <p className="mt-2 basis-full text-danger">{error}</p> : null}
+    {letter ? <div className="basis-full">
+      <LetterPreview html={letter.html} title={letter.subject} height="h-[720px]" meta={<div><p className="mt-3"><span className="inline-block w-16 text-[#8c8c8c]">From</span>{letter.fromName}{letter.fromEmail ? ` <${letter.fromEmail}>` : ""}</p><p className="mt-1"><span className="inline-block w-16 text-[#8c8c8c]">To</span>{letter.to}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-16 font-normal text-[#8c8c8c]">Subject</span>{letter.subject}</p></div>} />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void send()}>{pending === "send" ? "Sending…" : "Send"}</button>
+        <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-primary" onClick={() => setLetter(null)}>Close</button>
+      </div>
+    </div> : null}
+  </Fragment>;
+}
 function EmailPaymentApproval({
   id,
   onChanged
 }) {
   const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState("");
   async function approve() {
     if (!window.confirm("Mark this invoice paid? The client sent the wire confirmation by email. The certificate becomes active. Send the receipt from Transactions when you are ready.")) return;
-    setPending(true);
+    setPending("approve");
     setError("");
     try {
       await approveEmailedPayment({
@@ -1970,10 +2022,10 @@ function EmailPaymentApproval({
       onChanged();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The payment could not be approved.");
-      setPending(false);
+      setPending("");
     }
   }
-  return <div className="mt-3 border-t border-border pt-3 text-sm"><p className="text-fg">No portal upload yet. Use this when the wire confirmation arrived in the advisor inbox.</p><button type="button" className="mt-2 min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending} onClick={() => void approve()}>{pending ? "Approving…" : "Mark paid from email"}</button>{error ? <p className="mt-2 text-danger">{error}</p> : null}</div>;
+  return <div className="mt-3 border-t border-border pt-3 text-sm"><p className="text-fg">No portal upload yet. Use this when the wire confirmation arrived in the advisor inbox.</p><div className="mt-2 flex flex-wrap gap-2"><TransferReceivedMail id={id} /><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void approve()}>{pending === "approve" ? "Approving…" : "Mark paid from email"}</button></div>{error ? <p className="mt-2 text-danger">{error}</p> : null}</div>;
 }
 function openDataFile(file, name) {
   const [meta, data] = file.split(",");
@@ -2041,11 +2093,28 @@ function PaymentReview({
       setPending("");
     }
   }
-  return <div className="mt-3 border-t border-border pt-3 text-sm"><p className="text-fg">Wire confirmation: {name}</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-primary" onClick={() => void open()}>View confirmation</button>{canReview ? <Fragment><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void approve()}>{pending === "approve" ? "Approving…" : "Approve payment"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-danger disabled:opacity-60" disabled={pending !== ""} onClick={() => void reject()}>{pending === "reject" ? "Rejecting…" : "Reject file"}</button></Fragment> : null}</div>{error ? <p className="mt-2 text-danger">{error}</p> : null}</div>;
+  return <div className="mt-3 border-t border-border pt-3 text-sm"><p className="text-fg">Wire confirmation: {name}</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-primary" onClick={() => void open()}>View confirmation</button>{canReview ? <Fragment><TransferReceivedMail id={id} /><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void approve()}>{pending === "approve" ? "Approving…" : "Approve payment"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-danger disabled:opacity-60" disabled={pending !== ""} onClick={() => void reject()}>{pending === "reject" ? "Rejecting…" : "Reject file"}</button></Fragment> : null}</div>{error ? <p className="mt-2 text-danger">{error}</p> : null}</div>;
 }
 function PromoRateChecks({ terms, selected, onToggle }) {
   if (!terms.length) return <p className="text-sm text-fg">No promotional terms are set.</p>;
   return <fieldset className="grid gap-2"><legend className="text-sm font-semibold text-primary">Promotional terms in this email</legend><div className="flex flex-wrap gap-x-4 gap-y-1">{terms.map((term) => <label key={term.months} className="flex min-h-11 items-center gap-2 text-sm text-fg"><input type="checkbox" checked={selected.includes(term.months)} onChange={() => onToggle(term.months)} />{term.months}-month · {term.apy}</label>)}</div></fieldset>;
+}
+
+function rememberedAdvisor() {
+  try {
+    return sessionStorage.getItem("desk-last-advisor") || "";
+  } catch {
+    return "";
+  }
+}
+function rememberAdvisor(id) {
+  const value = String(id || "").trim();
+  if (!value) return;
+  try {
+    sessionStorage.setItem("desk-last-advisor", value);
+  } catch {
+    // The desk still works if the browser blocks storage.
+  }
 }
 
 function LeadsPanel({
@@ -2057,7 +2126,7 @@ function LeadsPanel({
   const [advisors, setAdvisors] = useState([]);
   const [terms, setTerms] = useState([]);
   const [offer, setOffer] = useState(null);
-  const [advisorId, setAdvisorId] = useState(lockedAdvisorId || "");
+  const [advisorId, setAdvisorId] = useState(lockedAdvisorId || rememberedAdvisor());
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [cc, setCc] = useState("");
@@ -2109,6 +2178,9 @@ function LeadsPanel({
     onFocusUsed?.();
   }, [focus]);
   useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
+  useEffect(() => {
     setOrigin(window.location.origin);
     getEmailStyles().then(setEmailStyles).catch(() => undefined);
     Promise.all([listAdvisors(), getCdTerms(), getPromo()]).then(([people, nextTerms, promo]) => {
@@ -2139,21 +2211,22 @@ function LeadsPanel({
           page: 1,
           withEmail: true
         }
-      }).then(page => setLeadOptions((page.rows || []).filter(item => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((item.email || "").trim())))).catch(() => setLeadOptions([]));
+      }).then(page => setLeadOptions((page.rows || []).filter(leadHasEmail))).catch(() => setLeadOptions([]));
     }, 250);
     return () => window.clearTimeout(timer);
   }, [leadQuery]);
   useEffect(() => {
-    const address = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return;
-    const known = leadOptions.find(item => (item.email || "").trim().toLowerCase() === address);
+    const addresses = email.split(/[,;]+/).map((item) => item.trim().toLowerCase()).filter((item) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item));
+    if (!addresses.length) return;
+    const owns = (value) => addresses.some((address) => String(value || "").split(/[,;]+/).some((part) => part.trim().toLowerCase() === address));
+    const known = leadOptions.find((item) => owns(item.email));
     if (known) {
       setDealProcess(known.process === "portal" ? "portal" : "assisted");
       return;
     }
     const timer = window.setTimeout(() => {
-      void listCrmLeads({ data: { query: address, page: 1, withEmail: true } }).then(page => {
-        const found = (page.rows || []).find(item => (item.email || "").trim().toLowerCase() === address);
+      void listCrmLeads({ data: { query: addresses[addresses.length - 1], page: 1, withEmail: true } }).then(page => {
+        const found = (page.rows || []).find((item) => owns(item.email));
         setDealProcess(found?.process === "portal" ? "portal" : "assisted");
       }).catch(() => undefined);
     }, 250);
@@ -2578,7 +2651,7 @@ function LeadsPanel({
           setAppCopy(null);
           setLeadQuery("");
           setLeadOptions([]);
-        }}><option value="">{leadQuery.trim().length < 2 ? "Type at least 2 letters" : leadOptions.length ? "Choose a lead" : "No matching leads"}</option>{leadOptions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.email}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Lead name</span><input className={`${controlClass} mt-1`} value={name} onChange={event => setName(event.target.value)} /></label><label className="block text-sm"><span className="font-semibold text-primary">Lead email</span><input type="email" className={`${controlClass} mt-1`} value={email} onChange={event => setEmail(event.target.value)} /></label></>}{kind === "promo" ? <p className="text-sm text-fg">One application includes the promotional terms you check. The client chooses one of those terms on the form.</p> : null}{(kind === "rates" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "promo") ? <PromoRateChecks terms={promoTermList} selected={selectedRates} onToggle={toggleRate} /> : null}{kind === "custom" ? <label className="block text-sm"><span className="font-semibold text-primary">Custom term</span><select className={`${controlClass} mt-1`} value={selectedTerm ? String(selectedTerm.months) : ""} onChange={event => {
+        }}><option value="">{leadQuery.trim().length < 2 ? "Type at least 2 letters" : leadOptions.length ? "Choose a lead" : "No matching leads"}</option>{leadOptions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.email}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Lead name</span><input className={`${controlClass} mt-1`} value={name} onChange={event => setName(event.target.value)} /></label><label className="block text-sm"><span className="font-semibold text-primary">Lead email</span><input className={`${controlClass} mt-1`} value={email} placeholder="name@email.com, second@email.com" onChange={event => setEmail(event.target.value)} /></label></>}{kind === "promo" ? <p className="text-sm text-fg">One application includes the promotional terms you check. The client chooses one of those terms on the form.</p> : null}{(kind === "rates" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "promo") ? <PromoRateChecks terms={promoTermList} selected={selectedRates} onToggle={toggleRate} /> : null}{kind === "custom" ? <label className="block text-sm"><span className="font-semibold text-primary">Custom term</span><select className={`${controlClass} mt-1`} value={selectedTerm ? String(selectedTerm.months) : ""} onChange={event => {
           setTermMonths(event.target.value);
           setAppCopy(null);
         }}>{termChoices.length === 0 ? <option value="">No terms in this group</option> : null}{termChoices.map(term => <option key={term.id} value={term.months}>{term.months}-month · {term.apy}</option>)}</select></label> : null}{kind === "private" ? <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Exclusive term, months</span><input className={`${controlClass} mt-1`} inputMode="numeric" value={exclusiveMonths} placeholder="18" onChange={event => setExclusiveMonths(event.target.value.replace(/[^\d]/g, "").slice(0, 3))} /></label><label className="block text-sm"><span className="font-semibold text-primary">Exclusive rate</span><input className={`${controlClass} mt-1`} value={exclusiveRate} placeholder="5.25%" onChange={event => setExclusiveRate(event.target.value)} /></label><p className="text-sm text-fg sm:col-span-2">This term and rate appear only on this client's application. They are not added to the public certificate list.</p></div> : null}{kind === "wealth" ? <p className="text-sm text-fg">Brokered CD rates from other banks, plus the promotional bonus table. Edit the bank cards under Pricing, Brokered CDs. Each Apply now button opens this lead's application. The link expires in 48 hours.</p> : null}{kind === "cdars" || kind === "cdars-intro" ? <div className="grid gap-3 sm:grid-cols-4"><p className="text-sm text-fg sm:col-span-4">{kind === "cdars-intro" ? "This introduction explains CDARS and does not include an application link. Filled rates appear in the letter. Blank rates are left out." : "CDARS places $500,000 to $50 million across FDIC-insured banks. Set the rate for each term. The client chooses 1, 3, 6, or 12 months on the application. The link expires in 48 hours."}</p>{cdarsRates.map(rate => <label key={rate.months} className="block text-sm"><span className="font-semibold text-primary">{rate.months}-month APY</span><input className={`${controlClass} mt-1`} value={rate.apy} placeholder="4.25%" onChange={event => setCdarsRates(current => current.map(item => item.months === rate.months ? { ...item, apy: event.target.value } : item))} /></label>)}</div> : null}{preview ? <div className="mt-2 overflow-hidden rounded-xl border border-border bg-[#e8e8e8] shadow-sm"><div className="border-b border-border bg-white px-5 py-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs font-semibold tracking-widest text-[#8c8c8c] uppercase">Letter preview</p><div className="flex items-center gap-2">{bulk && pickedLeads.length > 1 ? <><button type="button" aria-label="Previous letter" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-primary" onClick={() => setPreviewIndex(index => (index - 1 + pickedLeads.length) % pickedLeads.length)}>‹</button><span className="min-w-16 text-center text-sm text-primary">{previewAt + 1} of {pickedLeads.length}</span><button type="button" aria-label="Next letter" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-primary" onClick={() => setPreviewIndex(index => (index + 1) % pickedLeads.length)}>›</button></> : null}<button type="button" className="min-h-9 rounded-md border border-border px-3 text-sm font-semibold text-primary" onClick={() => void copyLetterImage(previewFrame.current, setShotStatus, mailHead.current)}>Copy screenshot</button>{shotStatus ? <span className="text-sm text-fg">{shotStatus}</span> : null}<button type="button" className={"min-h-9 rounded-md border border-border px-3 text-sm font-semibold text-primary" + (kind === "cdars" || kind === "cdars-intro" || kind === "wealth" ? " hidden" : "")} onClick={() => {
@@ -2845,7 +2918,7 @@ function leadTimeInput(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 function leadHasEmail(lead) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((lead.email || "").trim());
+  return String(lead.email || "").split(/[,;]+/).some((item) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.trim()));
 }
 
 const LEAD_IMPORT_HEADERS = {
@@ -2929,7 +3002,7 @@ const QUICK_MAIL = [
 
 function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" }) {
   const brand = useBrand();
-  const sharedAdvisor = lockedAdvisorId || (leads.every((lead) => lead.advisorId && lead.advisorId === leads[0].advisorId) ? leads[0].advisorId : "");
+  const sharedAdvisor = lockedAdvisorId || (leads.every((lead) => lead.advisorId && lead.advisorId === leads[0].advisorId) ? leads[0].advisorId : "") || rememberedAdvisor();
   const [kind, setKind] = useState("rates");
   const [promoCode] = useState(makePromoCode);
   const [advisorId, setAdvisorId] = useState(sharedAdvisor);
@@ -2970,6 +3043,9 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
       if (banks?.length) setBrokeredOffers(banks);
     }).catch(() => setError("This email could not be prepared."));
   }, []);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
 
   const letter = useMemo(() => {
     if (!lead) return null;
@@ -3488,7 +3564,7 @@ function PipelineLeadsPanel({ lockedAdvisorId = "" }) {
       <h2 className="text-lg font-semibold text-primary sm:col-span-2">{draft.id ? "Edit lead" : "Add lead"}</h2>
       <p className="text-sm text-fg sm:col-span-2"><span className="font-medium text-primary">#</span> {draft.leadNumber || "—"} · set only by Perfex sync or Excel import</p>
       <AdminField label="Name" value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
-      <AdminField label="Email" value={draft.email} onChange={(email) => setDraft({ ...draft, email })} />
+      <label className="block"><span className="mb-1.5 block text-sm font-medium">Email</span><input className={controlClass} value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} /><span className="mt-1 block text-sm text-fg">One address, or several separated by commas. Every address receives this lead’s email.</span></label>
       <AdminField label="Phone" value={draft.phone} onChange={(phone) => setDraft({ ...draft, phone })} />
       <AdminField label="Preferred deposit amount" value={draft.amount} onChange={(amount) => setDraft({ ...draft, amount })} />
       <AdminField label="Term" value={draft.term} onChange={(term) => setDraft({ ...draft, term })} />
@@ -4225,7 +4301,7 @@ function InboxPanel({ lockedAdvisorId = "" }) {
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyBody, setReplyBody] = useState("");
   const [compose, setCompose] = useState({
-    advisorId: lockedAdvisorId || "",
+    advisorId: lockedAdvisorId || rememberedAdvisor(),
     leadId: "",
     subject: "",
     message: ""
@@ -4308,6 +4384,9 @@ function InboxPanel({ lockedAdvisorId = "" }) {
     load(lockedAdvisorId).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "Inbox could not be loaded."));
     syncInboxNow().then(() => load(lockedAdvisorId)).catch(() => undefined);
   }, []);
+  useEffect(() => {
+    rememberAdvisor(compose.advisorId);
+  }, [compose.advisorId]);
   useEffect(() => {
     const onSync = () => {
       load(advisorId).catch(() => undefined);
@@ -4721,6 +4800,7 @@ function ApprovalMail({
   const [previewAs, setPreviewAs] = useState(assisted ? "advisor" : "transactional");
   const [origin, setOrigin] = useState("");
   const [pending, setPending] = useState("");
+  const [quietPending, setQuietPending] = useState(false);
   const [error, setError] = useState("");
   const [accountAmount, setAccountAmount] = useState(row.payload?.preferredAmount || "");
   const [accountApy, setAccountApy] = useState("");
@@ -4729,10 +4809,13 @@ function ApprovalMail({
     setOrigin(window.location.origin);
     listAdvisors().then(people => {
       setAdvisors(people);
-      setAdvisorId(current => current || [...people].reverse().find(item => item.mailbox?.trim())?.id || people[people.length - 1]?.id || "");
+      setAdvisorId(current => current || rememberedAdvisor() || [...people].reverse().find(item => item.mailbox?.trim())?.id || people[people.length - 1]?.id || "");
     }).catch(() => undefined);
     getEmailStyles().then(setStyles).catch(() => undefined);
   }, []);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
   useEffect(() => {
     if (!open) return;
     void applicationAccountTerms({ data: { email: row.email } }).then((found) => {
@@ -4796,16 +4879,27 @@ function ApprovalMail({
       setPending("");
     }
   }
+  async function approveQuiet() {
+    setError("");
+    setQuietPending(true);
+    try {
+      await onQuiet();
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "The application could not be approved.");
+    } finally {
+      setQuietPending(false);
+    }
+  }
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="text-xl font-semibold text-primary">{row.applicantName}</h2>
         <p className="text-sm text-fg">{row.email}</p>
-        <p className="mt-1 text-sm text-fg">{assisted ? "Advisor-assisted application. Approving does not open a portal sign-in." : row.status === "approved" ? "Sign-in is active. The investor portal opens with this email and the application password." : "Approving creates a sign-in and opens the investor portal with this email and the application password."}</p>
+        <p className="mt-1 text-sm text-fg">{assisted ? "Advisor-assisted application. Approving does not open a portal sign-in and does not send email." : row.status === "approved" ? "Sign-in is active. The investor portal opens with this email and the application password." : "Approve without email creates the sign-in and does not send a message. A letter is optional."}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        {open ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => setOpen(false)}>Close letter</button> : <button type="button" className="min-h-11 rounded-md bg-action px-3 py-2 text-sm font-semibold text-on-primary" onClick={() => setOpen(true)}>{row.status === "approved" ? "Email the client" : "Approve with letter"}</button>}
-        {row.status === "approved" ? null : <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => onQuiet()}>Approve without email</button>}
+        {row.status === "approved" ? null : <button type="button" className="min-h-11 rounded-md bg-action px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={quietPending || pending !== ""} onClick={() => void approveQuiet()}>{quietPending ? "Approving…" : "Approve without email"}</button>}
+        {open ? <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => setOpen(false)}>Close letter</button> : <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => setOpen(true)}>{row.status === "approved" ? "Email the client" : "Approve with letter"}</button>}
         {actions}
       </div>
     </div>
@@ -4844,9 +4938,12 @@ function PortalAccess({ row }) {
     if (row.status !== "approved") return;
     listAdvisors().then(people => {
       setAdvisors(people);
-      setAdvisorId(current => current || people.find(item => item.mailbox?.trim())?.id || "");
+      setAdvisorId(current => current || rememberedAdvisor() || people.find(item => item.mailbox?.trim())?.id || "");
     }).catch(() => undefined);
   }, [row.status]);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
   if (row.status !== "approved") return null;
   async function send() {
     setError("");
@@ -4907,6 +5004,58 @@ function NameCorrection({ row, onSaved }) {
     </div>
   </form>;
 }
+function AddressCorrection({ row, onSaved }) {
+  const form = row.payload || {};
+  const [open, setOpen] = useState(false);
+  const [street, setStreet] = useState(form.street || "");
+  const [apt, setApt] = useState(form.apt || "");
+  const [city, setCity] = useState(form.city || "");
+  const [region, setRegion] = useState(form.region || "");
+  const [postal, setPostal] = useState(form.postal || "");
+  const [country, setCountry] = useState(form.country || "");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    const next = row.payload || {};
+    setStreet(next.street || "");
+    setApt(next.apt || "");
+    setCity(next.city || "");
+    setRegion(next.region || "");
+    setPostal(next.postal || "");
+    setCountry(next.country || "");
+    setOpen(false);
+    setError("");
+  }, [row.id]);
+  async function save(event) {
+    event.preventDefault();
+    setError("");
+    setPending(true);
+    try {
+      await correctApplicationAddress({ data: { id: row.id, street, apt, city, region, postal, country } });
+      setOpen(false);
+      onSaved();
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "The address could not be saved.");
+    } finally {
+      setPending(false);
+    }
+  }
+  if (!open) return <button type="button" className="mt-3 text-sm font-semibold text-action" onClick={() => setOpen(true)}>Correct address</button>;
+  return <form className="mt-3 grid gap-2 sm:grid-cols-2" onSubmit={event => void save(event)}>
+    <p className="text-sm text-fg sm:col-span-2">This address is printed on the invoice.</p>
+    <label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Street</span><input className={`${controlClass} mt-1`} value={street} onChange={event => setStreet(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Apartment</span><input className={`${controlClass} mt-1`} value={apt} onChange={event => setApt(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">City</span><input className={`${controlClass} mt-1`} value={city} onChange={event => setCity(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">State or region</span><input className={`${controlClass} mt-1`} value={region} onChange={event => setRegion(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Postal code</span><input className={`${controlClass} mt-1`} value={postal} onChange={event => setPostal(event.target.value)} /></label>
+    <label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Country</span><input className={`${controlClass} mt-1`} value={country} onChange={event => setCountry(event.target.value)} /></label>
+    {error ? <p className="text-sm text-danger sm:col-span-2">{error}</p> : null}
+    <div className="flex flex-wrap gap-2 sm:col-span-2">
+      <button type="submit" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending}>{pending ? "Saving…" : "Save address"}</button>
+      <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => setOpen(false)}>Cancel</button>
+    </div>
+  </form>;
+}
 function ApplicationDetail({
   row,
   onStatus,
@@ -4921,7 +5070,7 @@ function ApplicationDetail({
   if (form.idNumber) fields.push(["ID number", form.idNumber]);
   if (form.jointName) fields.push(["Joint account holder", form.jointName]);
   if (form.pep) fields.push(["PEP disclosure", form.pep]);
-  return <article className="mt-4 rounded-lg border border-border bg-surface p-5"><ApprovalMail key={row.id} row={row} onQuiet={() => onStatus("approved", true)} onSent={(email, mode, portal) => onMailed(email, mode, row.status === "approved", portal)} actions={<><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => onStatus("hold")}>Hold</button><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => onStatus("pending")}>Pending</button><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-danger" onClick={onRemove}>Remove</button></>} /><NameCorrection row={row} onSaved={onSaved} /><dl className="mt-4 grid gap-3 sm:grid-cols-2">{fields.map(([label, value]) => <div key={label}><dt className="text-xs font-semibold tracking-wide text-primary uppercase">{label}</dt><dd className="text-sm text-fg">{value || "—"}</dd></div>)}</dl><div className="mt-6 grid gap-4 sm:grid-cols-2"><StoredDocument label="Identity document" name={form.idFileName} file={form.idFile} /><StoredDocument label="Address document" name={form.addressFileName} file={form.addressFile} /></div>{form.signature?.startsWith("data:image/") ? <div className="mt-4"><p className="text-xs font-semibold tracking-wide text-primary uppercase">Signature</p><img src={form.signature} alt="Applicant signature" className="mt-2 h-24 rounded-md border border-border bg-white object-contain" /></div> : null}<DocumentRequest row={row} /><PortalAccess row={row} /></article>;
+  return <article className="mt-4 rounded-lg border border-border bg-surface p-5"><ApprovalMail key={row.id} row={row} onQuiet={() => onStatus("approved", true)} onSent={(email, mode, portal) => onMailed(email, mode, row.status === "approved", portal)} actions={<><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => onStatus("hold")}>Hold</button><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => onStatus("pending")}>Pending</button><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-danger" onClick={onRemove}>Remove</button></>} /><NameCorrection row={row} onSaved={onSaved} /><AddressCorrection row={row} onSaved={onSaved} /><dl className="mt-4 grid gap-3 sm:grid-cols-2">{fields.map(([label, value]) => <div key={label}><dt className="text-xs font-semibold tracking-wide text-primary uppercase">{label}</dt><dd className="text-sm text-fg">{value || "—"}</dd></div>)}</dl><div className="mt-6 grid gap-4 sm:grid-cols-2"><StoredDocument label="Identity document" name={form.idFileName} file={form.idFile} /><StoredDocument label="Address document" name={form.addressFileName} file={form.addressFile} /></div>{form.signature?.startsWith("data:image/") ? <div className="mt-4"><p className="text-xs font-semibold tracking-wide text-primary uppercase">Signature</p><img src={form.signature} alt="Applicant signature" className="mt-2 h-24 rounded-md border border-border bg-white object-contain" /></div> : null}<DocumentRequest row={row} /><PortalAccess row={row} /></article>;
 }
 function documentRequestCopy() {
   return {
@@ -4929,55 +5078,68 @@ function documentRequestCopy() {
     message: "Thank you for submitting your application.\n\nTo complete the review of your application, we kindly ask that you provide the following documents, which were not included with your submission:\n\n- **Valid government-issued photo identification** (driver's license or passport).\n- **Proof of address dated within the last 90 days**, such as a utility bill or bank statement displaying your name and current residential address.\n\nPlease reply directly to this email and attach clear copies of both documents. You may send them as photo attachments or PDF files.\n\nOnce the requested documentation has been received, our Compliance Department can proceed with the review of your application.\n\nThank you for your cooperation. We appreciate your prompt attention to this request."
   };
 }
+function documentReceivedCopy() {
+  return {
+    subject: "We Have Received Your Identification Documents",
+    message: "Thank you for sending the requested documents.\n\nThis email confirms that we have received your government-issued photo identification and proof of address.\n\nOur Compliance Department will continue the review of your application. This message does not approve the application. You will be contacted when the review is complete.\n\nPlease reply to this email if you have any questions."
+  };
+}
 function DocumentRequest({ row }) {
   const brand = useBrand();
   const form = row.payload || {};
   const missingId = !form.idFile;
   const missingAddress = !form.addressFile;
-  const copy = documentRequestCopy();
-  const [open, setOpen] = useState(false);
-  const [subject, setSubject] = useState(copy.subject);
-  const [message, setMessage] = useState(copy.message);
+  const filesOnFile = !missingId && !missingAddress;
+  const [open, setOpen] = useState("");
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
   const [advisors, setAdvisors] = useState([]);
   const [advisorId, setAdvisorId] = useState("");
   const [styles, setStyles] = useState({ advisor: "classic", colors: { ...DEFAULT_EMAIL_COLORS } });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [leadName, setLeadName] = useState("");
+  const [lead, setLead] = useState(null);
   useEffect(() => {
-    if (row.status === "approved" || (!missingId && !missingAddress)) return;
-    const email = String(row.email || "").trim().toLowerCase();
-    if (email) {
-      listCrmLeads({ data: { query: email, withEmail: true, page: 1 } }).then(page => {
-        const match = (page.rows || []).find(item => String(item.email || "").trim().toLowerCase() === email);
-        setLeadName(match?.name?.trim() || "");
-      }).catch(() => undefined);
-    }
+    if (row.status === "approved") return;
+    setLead(null);
+    setOpen("");
+    applicationLeadContact({ data: { id: row.id } }).then(setLead).catch(() => setLead(null));
     listAdvisors().then(people => {
       setAdvisors(people);
-      setAdvisorId(current => current || people.find(item => item.mailbox?.trim())?.id || "");
+      setAdvisorId(current => current || rememberedAdvisor() || people.find(item => item.mailbox?.trim())?.id || "");
     }).catch(() => undefined);
     getEmailStyles().then(setStyles).catch(() => undefined);
-  }, [row.email, row.status, missingId, missingAddress]);
-  if (row.status === "approved" || (!missingId && !missingAddress)) return null;
+  }, [row.id, row.status]);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
+  if (row.status === "approved") return null;
   const advisor = advisors.find(item => item.id === advisorId);
   const portal = /^https?:\/\//i.test(brand.publicDomain.trim()) ? brand.publicDomain.trim().replace(/\/$/, "") : "";
-  const letter = advisor ? applyEmailStyle(advisorNoteLetter({
+  const letter = advisor && lead && open ? applyEmailStyle(advisorNoteLetter({
     company: brand.companyName,
     companyPhone: brand.companyPhone,
     logo: brand.emailLogo,
     pageUrl: portal,
     advisor,
-    greeting: `Dear ${leadName || row.applicantName},`,
+    greeting: `Dear ${lead.name},`,
     message
   }).html, styles.advisor, styles.colors) : "";
+  function show(mode) {
+    const copy = mode === "confirm" ? documentReceivedCopy() : documentRequestCopy();
+    setSubject(copy.subject);
+    setMessage(copy.message);
+    setError("");
+    setOpen(current => current === mode ? "" : mode);
+  }
   async function send() {
     setError("");
     setNotice("");
     setPending(true);
     try {
-      const result = await requestApplicationDocuments({
+      const sendLetter = open === "confirm" ? confirmApplicationDocuments : requestApplicationDocuments;
+      const result = await sendLetter({
         data: {
           id: row.id,
           advisorId,
@@ -4985,13 +5147,29 @@ function DocumentRequest({ row }) {
           message
         }
       });
-      setNotice(`Request sent to ${result.email}. The application was not approved.`);
-      setOpen(false);
+      setNotice(open === "confirm" ? `Confirmation sent to ${result.name} at ${result.email}. The application was not approved.` : `Request sent to ${result.name} at ${result.email}. The application was not approved.`);
+      setOpen("");
     } catch (caught) {
-      setError(caught instanceof Error && caught.message ? caught.message : "The request could not be sent.");
+      setError(caught instanceof Error && caught.message ? caught.message : "The email could not be sent.");
     } finally {
       setPending(false);
     }
   }
-  return <div className="mt-6 rounded-md border border-border p-4"><p className="font-semibold text-primary">Identification still needed</p><p className="mt-1 text-sm text-fg">{[missingId ? "No identity document." : "", missingAddress ? "No proof of address." : ""].filter(Boolean).join(" ")} Send an advisor email and ask the client to reply with the files. This does not approve the application.</p>{notice ? <p className="mt-2 text-sm text-fg">{notice}</p> : null}<button type="button" className="mt-3 min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => setOpen(value => !value)}>{open ? "Close request" : "Request documents"}</button>{open ? <div className="mt-4 grid gap-3"><label className="block text-sm"><span className="font-semibold text-primary">Subject</span><input className={`${controlClass} mt-1`} value={subject} onChange={event => setSubject(event.target.value)} /></label><label className="block text-sm"><span className="font-semibold text-primary">Message</span><textarea className={`${controlClass} mt-1 min-h-40`} value={message} onChange={event => setMessage(event.target.value)} /></label><label className="block max-w-md text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => setAdvisorId(event.target.value)}><option value="">Choose an advisor</option>{advisors.map(item => <option key={item.id} value={item.id}>{item.name}{item.mailbox ? "" : " · no mailbox"}</option>)}</select></label>{letter ? <LetterPreview html={letter} title={subject} height="h-[520px]" meta={<p className="mt-3 text-sm text-fg"><span className="font-semibold text-primary">Subject.</span> {subject}</p>} /> : <p className="text-sm text-fg">Choose an advisor to preview the letter.</p>}{error ? <p className="text-sm text-danger">{error}</p> : null}<button type="button" className="min-h-11 w-fit rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending || !advisorId || !subject.trim() || !message.trim() || !advisor?.mailbox} onClick={() => void send()}>{pending ? "Sending…" : "Send from advisor"}</button></div> : null}</div>;
+  return <div className="mt-6 rounded-md border border-border p-4">
+    <p className="font-semibold text-primary">{filesOnFile ? "Identification received" : "Identification still needed"}</p>
+    <p className="mt-1 text-sm text-fg">{filesOnFile ? "Both files are on the application. Send a confirmation from the advisor. This does not approve the application." : `${[missingId ? "No identity document." : "", missingAddress ? "No proof of address." : ""].filter(Boolean).join(" ")} The files may have arrived by email. Confirm receipt, or ask the client to send them again. This does not approve the application.`}</p>
+    {notice ? <p className="mt-2 text-sm text-fg">{notice}</p> : null}
+    <div className="mt-3 flex flex-wrap gap-2">
+      {filesOnFile ? null : <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => show("request")}>{open === "request" ? "Close request" : "Request documents"}</button>}
+      <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => show("confirm")}>{open === "confirm" ? "Close confirmation" : "Confirm documents received"}</button>
+    </div>
+    {open ? <div className="mt-4 grid gap-3">
+      <label className="block text-sm"><span className="font-semibold text-primary">Subject</span><input className={`${controlClass} mt-1`} value={subject} onChange={event => setSubject(event.target.value)} /></label>
+      <label className="block text-sm"><span className="font-semibold text-primary">Message</span><textarea className={`${controlClass} mt-1 min-h-40`} value={message} onChange={event => setMessage(event.target.value)} /></label>
+      <label className="block max-w-md text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => setAdvisorId(event.target.value)}><option value="">Choose an advisor</option>{advisors.map(item => <option key={item.id} value={item.id}>{item.name}{item.mailbox ? "" : " · no mailbox"}</option>)}</select></label>
+      {letter ? <LetterPreview html={letter} title={subject} height="h-[520px]" meta={<div><p className="mt-3 text-sm text-fg"><span className="font-semibold text-primary">To.</span> {`${lead.name} <${lead.email}>`}</p><p className="mt-1 text-sm text-fg"><span className="font-semibold text-primary">Subject.</span> {subject}</p></div>} /> : <p className="text-sm text-fg">{lead ? "Choose an advisor to preview the letter." : "No lead with a name and email matches this application."}</p>}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      <button type="button" className="min-h-11 w-fit rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending || !lead || !advisorId || !subject.trim() || !message.trim() || !advisor?.mailbox} onClick={() => void send()}>{pending ? "Sending…" : open === "confirm" ? "Send confirmation" : "Send from advisor"}</button>
+    </div> : null}
+  </div>;
 }

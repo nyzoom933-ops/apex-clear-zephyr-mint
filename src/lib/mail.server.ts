@@ -372,9 +372,14 @@ async function deliver(to, subject, text, html, companyName, sql, attachments = 
   if (!from) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "Add the SMTP2GO from address in Settings." };
   return deliverSmtp2go(to, subject, text, html, mail.smtpKey, from, replyTo, replyName, attachments, cc);
 }
+function mailRecipients(value) {
+  return [...new Set(String(value || "").split(/[,;]+/).map((item) => item.trim()).filter(Boolean))];
+}
 async function deliverSmtp2go(to, subject, text, html, apiKey, from, replyTo, replyName, attachments, cc = []) {
   if (!apiKey) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "Save the SMTP2GO API key in Misc settings." };
   if (!from) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "This advisor has no verified mailbox." };
+  const recipients = mailRecipients(to);
+  if (!recipients.length) return { delivery: "failed", messageId: "", provider: "smtp2go", error: "Enter an email address." };
   try {
     const response = await fetch("https://api.smtp2go.com/v3/email/send", {
       method: "POST",
@@ -382,7 +387,7 @@ async function deliverSmtp2go(to, subject, text, html, apiKey, from, replyTo, re
       signal: AbortSignal.timeout(2e4),
       body: JSON.stringify({
         sender: senderAddress(from, replyName),
-        to: [to],
+        to: recipients,
         subject,
         html_body: html,
         text_body: text,
@@ -479,8 +484,12 @@ async function searchSmtpActivity(apiKey) {
   return { events, sawOk, lastStatus, lastError };
 }
 function activityKey(recipient, subject) {
-  const clean = subject.trim().toLowerCase().replace(/[—–]/g, "-").replace(/\s+/g, " ");
-  return `${recipient.trim().toLowerCase()}|${clean}`;
+  const clean = String(subject || "").trim().toLowerCase().replace(/[—–]/g, "-").replace(/\s+/g, " ");
+  return `${String(recipient || "").trim().toLowerCase()}|${clean}`;
+}
+function eventAddresses(event) {
+  const raw = [event?.recipient, event?.to, ...(Array.isArray(event?.recipients) ? event.recipients : [])];
+  return raw.flatMap((value) => String(value || "").split(/[,;]+/).map((item) => item.trim().toLowerCase().replace(/^.*</, "").replace(/>.*$/, "")).filter((item) => item.includes("@")));
 }
 async function searchSentMail(apiKey, emailIds, flag) {
   const end = /* @__PURE__ */ new Date();
@@ -572,13 +581,17 @@ async function syncResendStatuses(sql, options) {
       for (const event of events) {
         const next = rankStatus(event.event || "");
         if (!next) continue;
-        const id = (event.email_id || "").trim();
+        const id = String(event.email_id || "").trim().toLowerCase();
         if (id) bestById.set(id, keep(bestById.get(id) || "", next));
-        const recipient = event.recipient || event.to || "";
-        if (recipient && event.subject) bestByLetter.set(activityKey(recipient, event.subject), keep(bestByLetter.get(activityKey(recipient, event.subject)) || "", next));
+        const subject = event.subject || "";
+        for (const address of eventAddresses(event)) {
+          bestByLetter.set(activityKey(address, subject), keep(bestByLetter.get(activityKey(address, subject)) || "", next));
+        }
       }
       for (const row of smtpRows) {
-        const status = bestById.get(row.resend_id.trim()) || bestByLetter.get(activityKey(row.recipient, row.subject)) || "";
+        const byId = bestById.get(String(row.resend_id || "").trim().toLowerCase()) || "";
+        const byLetter = eventAddresses({ recipient: row.recipient }).map((address) => bestByLetter.get(activityKey(address, row.subject)) || "").sort((a, b) => (STATUS_RANK[b] || 0) - (STATUS_RANK[a] || 0))[0] || "";
+        const status = byId || byLetter;
         if (!status || (STATUS_RANK[status] || 0) <= (STATUS_RANK[row.mail_status] || 0)) continue;
         await sql`update notifications set mail_status = ${status}, status_at = now() where id = ${row.id}`;
         updated += 1;
@@ -605,6 +618,15 @@ async function syncResendStatuses(sql, options) {
       }
     }
   }
+  if (changes.length) {
+    const lines = changes.slice(0, 12).map((change) => `${STATUS_LABEL[change.status] || change.status} · ${change.recipient}\n${change.subject}`);
+    const more = changes.length > 12 ? `\n\n+${changes.length - 12} more` : "";
+    const subject = changes.length === 1
+      ? `Email ${(STATUS_LABEL[changes[0].status] || changes[0].status).toLowerCase()}`
+      : `${changes.length} email statuses changed`;
+    const notice = await sendTelegramNotice(sql, subject, `${lines.join("\n\n")}${more}`);
+    if (notice.delivery !== "sent") console.error("[mail] Status notice was not sent to Telegram:", notice.error || notice.delivery);
+  }
   return { updated, opened, checked: rows.length, changes };
 }
 
@@ -625,12 +647,6 @@ function ensureMailStatusSchedule() {
       if (!mail.statusWatch || !mail.smtpKey) return;
       const result = await syncResendStatuses(sql, { quiet: true });
       if (!result.changes.length) return;
-      const lines = result.changes.slice(0, 12).map((change) => `${STATUS_LABEL[change.status] || change.status} · ${change.recipient}\n${change.subject}`);
-      const more = result.changes.length > 12 ? `\n\n+${result.changes.length - 12} more` : "";
-      const subject = result.changes.length === 1
-        ? `Email ${(STATUS_LABEL[result.changes[0].status] || result.changes[0].status).toLowerCase()}`
-        : `${result.changes.length} email statuses changed`;
-      await sendTelegramNotice(sql, subject, `${lines.join("\n\n")}${more}`);
     } catch (error) {
       console.error("[mail] Status check failed:", error);
     } finally {
