@@ -16,9 +16,15 @@ import {
   getMailSetup,
   approvePayment,
   approveEmailedPayment,
+  previewEmailedReceipt,
+  previewReceiptFile,
+  sendEmailedReceipt,
   previewTransferReceived,
   sendTransferReceived,
   listTransactions,
+  downloadPaymentReceipt,
+  previewPortalLetter,
+  sendPortalLetter,
   previewPaymentReceipt,
   sendPaymentReceipt,
   rejectPayment,
@@ -1295,6 +1301,7 @@ function ImageSetting({
 function TransactionsDesk() {
   const [rows, setRows] = useState(null);
   const [openId, setOpenId] = useState("");
+  const [fileId, setFileId] = useState("");
   const [letter, setLetter] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -1312,13 +1319,23 @@ function TransactionsDesk() {
     setOpenId(id);
     setLetter(null);
     try {
-      setLetter(await previewPaymentReceipt({
-        data: {
-          id
-        }
-      }));
+      setLetter({ ...(await previewPaymentReceipt({ data: { id } })), kind: "receipt" });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The receipt could not be prepared.");
+    } finally {
+      setPending("");
+    }
+  }
+  async function previewPortal(id) {
+    setError("");
+    setNotice("");
+    setPending("portal");
+    setOpenId(id);
+    setLetter(null);
+    try {
+      setLetter({ ...(await previewPortalLetter({ data: { id } })), kind: "portal" });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The portal email could not be prepared.");
     } finally {
       setPending("");
     }
@@ -1328,12 +1345,8 @@ function TransactionsDesk() {
     setNotice("");
     setPending("send");
     try {
-      await sendPaymentReceipt({
-        data: {
-          id
-        }
-      });
-      setNotice("The receipt was sent.");
+      await (letter?.kind === "portal" ? sendPortalLetter({ data: { id } }) : sendPaymentReceipt({ data: { id } }));
+      setNotice(letter?.kind === "portal" ? "The portal sign-in was sent." : "The receipt was sent.");
       setLetter(null);
       setOpenId("");
       await load();
@@ -1343,7 +1356,26 @@ function TransactionsDesk() {
       setPending("");
     }
   }
-  return <section><h1 className="text-3xl font-semibold">Transactions</h1><p className="mt-2 max-w-2xl text-fg">Paid certificates. Preview the receipt, then send it. Nothing is emailed when the invoice is marked paid.</p>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}{!rows ? <p className="mt-4 text-sm text-fg">Loading…</p> : rows.length === 0 ? <p className="mt-4 text-sm text-fg">No paid certificates yet.</p> : <div className="mt-4 overflow-x-auto rounded-lg border border-border bg-surface"><table className="w-full min-w-[720px] text-left text-sm"><thead className="border-b border-border text-xs tracking-wide text-primary uppercase"><tr><th className="px-4 py-3 font-semibold">Name</th><th className="px-4 py-3 font-semibold">Deposit code</th><th className="px-4 py-3 font-semibold">Amount</th><th className="px-4 py-3 font-semibold">Receipt</th></tr></thead><tbody>{rows.map(row => <tr key={row.id} className="border-b border-border last:border-0 align-top"><td className="px-4 py-3"><span className="block font-semibold text-primary">{row.name}</span><span className="text-fg">{row.email}</span></td><td className="px-4 py-3">{row.depositCode || "—"}</td><td className="px-4 py-3">{row.amount}</td><td className="px-4 py-3"><button type="button" className="min-h-11 rounded-md bg-action px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void preview(row.id)}>{pending === "preview" && openId === row.id ? "Preparing…" : row.receiptSent ? "Preview again" : "Send receipt"}</button>{row.receiptSent ? <p className="mt-1 text-xs text-fg">Already sent</p> : null}{openId === row.id && letter ? <div className="mt-3 max-w-3xl"><LetterPreview html={letter.html} title={letter.subject} height="h-[640px]" meta={<div><p className="mt-3"><span className="inline-block w-16 text-[#8c8c8c]">From</span>{letter.fromName}{letter.fromEmail ? ` <${letter.fromEmail}>` : ""}</p><p className="mt-1"><span className="inline-block w-16 text-[#8c8c8c]">To</span>{letter.to}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-16 font-normal text-[#8c8c8c]">Subject</span>{letter.subject}</p><p className="mt-1 text-fg">Attachment: payment-receipt.pdf</p></div>} /><button type="button" className="mt-3 min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void send(row.id)}>{pending === "send" ? "Sending…" : "Send receipt"}</button></div> : null}</td></tr>)}</tbody></table></div>}</section>;
+  async function openFile(id) {
+    setError("");
+    setNotice("");
+    setPending("file");
+    setFileId(id);
+    try {
+      const { pdf } = await downloadPaymentReceipt({ data: { id } });
+      const bytes = Uint8Array.from(atob(pdf), char => char.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      window.open(url, "_blank", "noopener");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The receipt file could not be opened.");
+    } finally {
+      setPending("");
+      setFileId("");
+    }
+  }
+  const open = rows?.find(row => row.id === openId) || null;
+  return <section><h1 className="text-3xl font-semibold">Transactions</h1><p className="mt-2 max-w-2xl text-fg">Paid certificates. Preview the receipt from the advisor, then send it.</p>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}{!rows ? <p className="mt-4 text-sm text-fg">Loading…</p> : rows.length === 0 ? <p className="mt-4 text-sm text-fg">No paid certificates yet.</p> : <div className="mt-4 overflow-x-auto rounded-lg border border-border bg-surface"><table className="w-full min-w-[720px] text-left text-sm"><thead className="border-b border-border text-xs tracking-wide text-primary uppercase"><tr><th className="px-4 py-3 font-semibold">Name</th><th className="px-4 py-3 font-semibold">Deposit code</th><th className="px-4 py-3 font-semibold">Amount</th><th className="px-4 py-3 font-semibold">Receipt</th></tr></thead><tbody>{rows.map(row => <tr key={row.id} className="border-b border-border last:border-0"><td className="px-4 py-3"><span className="block font-semibold text-primary">{row.name}</span><span className="text-fg">{row.email}</span></td><td className="px-4 py-3">{row.depositCode || "—"}</td><td className="px-4 py-3">{row.amount}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void openFile(row.id)}>{pending === "file" && fileId === row.id ? "Opening…" : "Preview receipt file"}</button><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void preview(row.id)}>{pending === "preview" && openId === row.id ? "Preparing…" : "Preview receipt"}</button><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void previewPortal(row.id)}>{pending === "portal" && openId === row.id ? "Preparing…" : "Preview portal email"}</button></div>{row.receiptSent ? <p className="mt-1 text-xs text-fg">Already sent</p> : null}</td></tr>)}</tbody></table></div>}{open && letter ? <div className="mt-4"><LetterPreview html={letter.html} title={letter.subject} height="h-[720px]" meta={<div><p className="mt-3"><span className="inline-block w-16 text-[#8c8c8c]">From</span>{letter.fromName}{letter.fromEmail ? ` <${letter.fromEmail}>` : ""}</p><p className="mt-1"><span className="inline-block w-16 text-[#8c8c8c]">To</span>{letter.to}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-16 font-normal text-[#8c8c8c]">Subject</span>{letter.subject}</p><p className="mt-1 text-fg">{letter.attachment ? `Attachment: ${letter.attachment}` : "No attachment"}</p></div>} /><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void send(open.id)}>{pending === "send" ? "Sending…" : letter.kind === "portal" ? "Send portal email" : "Send receipt"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => { setLetter(null); setOpenId(""); }}>Close</button></div></div> : null}</section>;
 }
 function InvoicesDesk() {
   const [view, setView] = useState("open");
@@ -1578,6 +1610,7 @@ function AddExistingCd({ rows, onSaved }) {
   const [leadQuery, setLeadQuery] = useState("");
   const [leads, setLeads] = useState([]);
   const [leadId, setLeadId] = useState("");
+  const [picked, setPicked] = useState(null);
   const [advisorId, setAdvisorId] = useState(rememberedAdvisor());
   const [openedOn, setOpenedOn] = useState("");
   const [asOf, setAsOf] = useState(() => localDateInput());
@@ -2007,25 +2040,62 @@ function EmailPaymentApproval({
   id,
   onChanged
 }) {
+  const [letter, setLetter] = useState(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState("");
-  async function approve() {
-    if (!window.confirm("Mark this invoice paid? The client sent the wire confirmation by email. The certificate becomes active. Send the receipt from Transactions when you are ready.")) return;
-    setPending("approve");
+  async function preview() {
+    setPending("preview");
     setError("");
     try {
-      await approveEmailedPayment({
-        data: {
-          id
-        }
-      });
-      onChanged();
+      setLetter({ ...(await previewEmailedReceipt({ data: { id } })), kind: "receipt", attachment: "payment-receipt.pdf" });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The payment could not be approved.");
+      setError(caught instanceof Error ? caught.message : "The receipt could not be prepared.");
+    } finally {
       setPending("");
     }
   }
-  return <div className="mt-3 border-t border-border pt-3 text-sm"><p className="text-fg">No portal upload yet. Use this when the wire confirmation arrived in the advisor inbox.</p><div className="mt-2 flex flex-wrap gap-2"><TransferReceivedMail id={id} /><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void approve()}>{pending === "approve" ? "Approving…" : "Mark paid from email"}</button></div>{error ? <p className="mt-2 text-danger">{error}</p> : null}</div>;
+  async function previewFile() {
+    setPending("file");
+    setError("");
+    try {
+      const { pdf } = await previewReceiptFile({ data: { id } });
+      const bytes = Uint8Array.from(atob(pdf), char => char.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      window.open(url, "_blank", "noopener");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The receipt file could not be opened.");
+    } finally {
+      setPending("");
+    }
+  }
+  async function previewPortal() {
+    setPending("portal");
+    setError("");
+    setLetter(null);
+    try {
+      setLetter({ ...(await previewPortalLetter({ data: { id } })), kind: "portal" });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The portal email could not be prepared.");
+    } finally {
+      setPending("");
+    }
+  }
+  async function send() {
+    setPending("send");
+    setError("");
+    try {
+      if (letter?.kind === "portal") await sendPortalLetter({ data: { id } });
+      else await sendEmailedReceipt({ data: { id } });
+      setLetter(null);
+      if (letter?.kind !== "portal") onChanged();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The email could not be sent.");
+    } finally {
+      setPending("");
+    }
+  }
+  return <div className="mt-3 border-t border-border pt-3 text-sm"><p className="text-fg">No portal upload yet. Preview the receipt, then send it from the advisor. The certificate becomes active when the receipt is sent.</p><div className="mt-2 flex flex-wrap gap-2"><TransferReceivedMail id={id} /><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void previewFile()}>{pending === "file" ? "Opening…" : "Preview receipt file"}</button><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void preview()}>{pending === "preview" ? "Preparing…" : "Preview receipt"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void previewPortal()}>{pending === "portal" ? "Preparing…" : "Preview portal email"}</button>{error ? <p className="mt-2 basis-full text-danger">{error}</p> : null}{letter ? <div className="basis-full"><LetterPreview html={letter.html} title={letter.subject} height="h-[720px]" meta={<div><p className="mt-3"><span className="inline-block w-16 text-[#8c8c8c]">From</span>{letter.fromName}{letter.fromEmail ? ` <${letter.fromEmail}>` : ""}</p><p className="mt-1"><span className="inline-block w-16 text-[#8c8c8c]">To</span>{letter.to}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-16 font-normal text-[#8c8c8c]">Subject</span>{letter.subject}</p><p className="mt-1 text-fg">{letter.attachment ? `Attachment: ${letter.attachment}` : "No attachment. Sending this does not mark the certificate paid."}</p></div>} /><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void send()}>{pending === "send" ? "Sending…" : letter.kind === "portal" ? "Send portal email" : "Send receipt"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 font-semibold text-primary" onClick={() => setLetter(null)}>Close</button></div></div> : null}</div></div>;
 }
 function openDataFile(file, name) {
   const [meta, data] = file.split(",");

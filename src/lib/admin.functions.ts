@@ -2098,7 +2098,7 @@ export const submitFunding = createServerFn({ method: "POST" })
 
 async function sendAdvisorClientLetter(
   sql: Sql,
-  input: { to: string; name: string; subject: string; message: string; step: string; relatedId: string; advisorId?: string; mailbox?: string; advisorName?: string; attachments?: MailFile[] },
+  input: { to: string; name: string; subject: string; message: string; step: string; relatedId: string; advisorId?: string; mailbox?: string; advisorName?: string; attachments?: MailFile[]; details?: Array<[string, string]>; panelHtml?: string; closing?: string },
 ) {
   const { advisorNoteLetter, applyEmailStyle } = await import("@/lib/email-templates");
   const { readEmailStyles, sendFromMailbox, emailLogoFile, ensureMailColumn, readPortalOrigin } = await import("@/lib/mail.server");
@@ -2126,7 +2126,6 @@ async function sendAdvisorClientLetter(
     companyPhone,
     logo,
     pageUrl: origin,
-    logoCid: logoFile?.filename || "",
     advisor: {
       name: advisorName,
       phone: found?.phone || "",
@@ -2136,17 +2135,21 @@ async function sendAdvisorClientLetter(
       personalPhone: found?.personal_phone || "",
     },
     greeting: `Dear ${input.name},`,
-    message: input.message,
+    message: input.message.replaceAll("{{company}}", company),
+    details: input.details,
+    panelHtml: input.panelHtml,
+    closing: input.closing?.replaceAll("{{company}}", company),
   });
   const styles = await readEmailStyles(sql);
   const html = applyEmailStyle(letter.html, styles.advisor, styles.colors);
+  const outbound = logoFile ? html.replace(/src="(?:https?:\/\/[^"]+)?\/email-logo[^"]*"/g, `src="cid:${logoFile.filename}"`) : html;
   const replyTo = found?.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(found.email) ? found.email : mailbox;
   const files = [...(logoFile ? [logoFile] : []), ...(input.attachments || [])];
   const sent = await sendFromMailbox(sql, {
     to: input.to,
     subject: input.subject,
     text: letter.text,
-    html,
+    html: outbound,
     fromAddress: mailbox,
     replyTo,
     replyName: advisorName,
@@ -5593,6 +5596,28 @@ async function ensureFundingExtras(sql: Sql) {
     set payment_approved_at = coalesce(payment_uploaded_at, created_at)
     where status = 'payment_approved' and payment_approved_at is null
   `;
+  await sql`
+    update fundings f
+    set created_at = opened.day
+    from (
+      select f2.id,
+        (date_trunc('day', coalesce(
+          (select min(n.created_at) from notifications n
+            where n.related_id = f2.id::text
+              and n.step = 'payment_approved'
+              and n.audience = 'client'
+              and n.delivery = 'sent'),
+          f2.payment_approved_at
+        ) at time zone 'UTC') at time zone 'UTC') as day
+      from fundings f2
+      where f2.status = 'payment_approved'
+        and coalesce(f2.origin, '') <> 'existing'
+        and f2.payment_approved_at is not null
+    ) opened
+    where f.id = opened.id
+      and opened.day is not null
+      and (f.created_at at time zone 'UTC')::date <> (opened.day at time zone 'UTC')::date
+  `;
   const open = await sql<{ id: string; term_label: string; amount: string }>`
     select id, term_label, amount from fundings where final_apy = ''
   `;
@@ -5795,7 +5820,7 @@ async function paymentReceiptFile(sql: Sql, id: string) {
   }
 }
 
-async function paymentReceiptPdf(sql: Sql, id: string) {
+async function paymentReceiptPdf(sql: Sql, id: string, preview = false) {
   await ensureInvoiceBillingColumn(sql);
   const rows = await sql<{
     email: string;
@@ -5822,7 +5847,7 @@ async function paymentReceiptPdf(sql: Sql, id: string) {
       order by submitted_at desc nulls last
       limit 1
     ) app on true
-    where f.id = ${id} and f.status = 'payment_approved'
+    where f.id = ${id} and (f.status = 'payment_approved' or (${preview}::boolean and f.status = 'instructions_sent'))
   `;
   const row = rows[0];
   if (!row) return "";
@@ -5851,6 +5876,31 @@ async function paymentReceiptPdf(sql: Sql, id: string) {
     logo: brand.logo,
     companyAddress: brand.companyAddress,
   });
+}
+
+export async function receiptPdfForToken(sql: Sql, token: string) {
+  if (!/^[a-f0-9]{32,80}$/i.test(token)) return null;
+  await sql`alter table fundings add column if not exists invoice_token text not null default ''`;
+  const rows = await sql<{ id: string }>`select id from fundings where invoice_token = ${token} and status = 'payment_approved' limit 1`;
+  if (!rows[0]) return null;
+  return paymentReceiptPdf(sql, rows[0].id);
+}
+
+async function receiptPublicLink(sql: Sql, id: string) {
+  await sql`alter table fundings add column if not exists invoice_token text not null default ''`;
+  const rows = await sql<{ invoice_token: string }>`select coalesce(invoice_token, '') as invoice_token from fundings where id = ${id}`;
+  if (!rows[0]) return "";
+  let token = rows[0].invoice_token.trim();
+  if (!/^[a-f0-9]{32,80}$/i.test(token)) {
+    token = randomBytes(24).toString("hex");
+    await sql`update fundings set invoice_token = ${token} where id = ${id}`;
+  }
+  const settings = await sql<{ value: string }>`select value from site_settings where key = 'public_domain'`;
+  const configured = (settings[0]?.value || "").trim().replace(/\/$/, "");
+  const { readPortalOrigin } = await import("@/lib/mail.server");
+  const origin = /^https?:\/\//i.test(configured) ? configured : (await readPortalOrigin(sql)).replace(/\/$/, "");
+  if (!/^https?:\/\//i.test(origin)) return "";
+  return `${origin}/receipt/${token}`;
 }
 
 const PAYMENT_FILE = /^data:(application\/pdf|image\/png|image\/jpeg);base64,/;
@@ -5918,6 +5968,16 @@ export const downloadPaymentReceipt = createServerFn({ method: "POST" })
     return { pdf };
   });
 
+export const previewReceiptFile = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").trim() }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const pdf = await paymentReceiptPdf(await getSql(), data.id, true);
+    if (!pdf) throw new Error("Generate the invoice before previewing the receipt.");
+    return { pdf };
+  });
+
 export const approvePayment = createServerFn({ method: "POST" })
   .validator((input: { id: string }) => input)
   .handler(async ({ data }) => {
@@ -5962,6 +6022,116 @@ export const approveEmailedPayment = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+async function prepareEmailedReceipt(sql: Sql, id: string) {
+  const rows = await sql<{ id: string; email: string; status: string; advisor_id: string; signer_name: string; payment_file_name: string }>`
+    select id, email, status, coalesce(advisor_id, '') as advisor_id, coalesce(signer_name, '') as signer_name, coalesce(payment_file_name, '') as payment_file_name
+    from fundings where id = ${id}
+  `;
+  const funding = rows[0];
+  if (!funding) throw new Error("This certificate could not be found.");
+  if (funding.status !== "instructions_sent") throw new Error("Generate the invoice before sending the receipt.");
+  if (funding.payment_file_name) throw new Error("A confirmation is already attached. Approve that payment, then send the receipt from Transactions.");
+  if (!funding.advisor_id) throw new Error("Assign an advisor before sending this letter.");
+  const advisors = await sql<{ id: string; name: string; phone: string; email: string; mailbox: string; role: string; personal_phone: string }>`
+    select id, name, phone, email, coalesce(mailbox, '') as mailbox, coalesce(role, '') as role, coalesce(personal_phone, '') as personal_phone
+    from advisors where id = ${funding.advisor_id}
+  `;
+  const advisor = advisors[0];
+  const mailbox = advisor?.mailbox?.trim() || "";
+  if (!advisor || !mailbox) throw new Error("The advisor needs a verified mailbox before this letter can be sent.");
+  const name = funding.signer_name.trim() || await investorName(sql, funding.email);
+  const recipients = await leadRecipientList(sql, funding.email);
+  const detail = await fundingDetail(sql, funding.id);
+  const copy = DESK_MAIL.payment_approved ?? { subject: "Your payment receipt", message: "Your payment receipt is attached.", closing: "" };
+  const { advisorNoteLetter, applyEmailStyle, receiptConfirmationPanel } = await import("@/lib/email-templates");
+  const { readEmailStyles, readPortalOrigin } = await import("@/lib/mail.server");
+  const settings = await sql<{ key: string; value: string }>`select key, value from site_settings where key in ('company_name', 'company_phone', 'email_logo')`;
+  const company = settings.find((item) => item.key === "company_name")?.value?.trim() || DEFAULT_COMPANY_NAME;
+  const styles = await readEmailStyles(sql);
+  const facts = await receiptFacts(sql, detail ? { ...detail, status: "payment_approved" } : null);
+  const panel = facts ? receiptConfirmationPanel({ ...facts, company }) : { html: "", text: "" };
+  const message = copy.message.replaceAll("{{company}}", company);
+  const closing = (copy.closing || "").replaceAll("{{company}}", company);
+  const letter = advisorNoteLetter({
+    company,
+    companyPhone: settings.find((item) => item.key === "company_phone")?.value?.trim() || "",
+    logo: settings.find((item) => item.key === "email_logo")?.value || null,
+    pageUrl: (await readPortalOrigin(sql)).replace(/\/$/, ""),
+    advisor: { name: advisor.name, phone: advisor.phone, email: advisor.email || mailbox, mailbox, role: advisor.role, personalPhone: advisor.personal_phone },
+    greeting: `Dear ${name},`,
+    message,
+    panelHtml: panel.html,
+    closing,
+  });
+  return {
+    funding,
+    advisor,
+    name,
+    subject: copy.subject,
+    message,
+    panelHtml: panel.html,
+    closing,
+    html: applyEmailStyle(letter.html, styles.advisor, styles.colors),
+    to: recipients,
+    fromName: advisor.name,
+    fromEmail: mailbox,
+  };
+}
+
+export const previewEmailedReceipt = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").trim() }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const prepared = await prepareEmailedReceipt(await getSql(), data.id);
+    return {
+      subject: prepared.subject,
+      html: prepared.html,
+      to: prepared.to,
+      fromName: prepared.fromName,
+      fromEmail: prepared.fromEmail,
+    };
+  });
+
+export const sendEmailedReceipt = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").trim() }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const prepared = await prepareEmailedReceipt(sql, data.id);
+    const marked = await sql<{ id: string }>`
+      update fundings
+      set status = 'payment_approved',
+          payment_approved_at = now(),
+          created_at = (date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'),
+          payment_uploaded_at = coalesce(payment_uploaded_at, now()),
+          payment_file_name = 'Received by email',
+          payment_file = 'email'
+      where id = ${prepared.funding.id} and status = 'instructions_sent' and coalesce(payment_file_name, '') = ''
+      returning id
+    `;
+    if (!marked[0]) throw new Error("Generate the invoice before sending the receipt.");
+    const pdf = await paymentReceiptPdf(sql, prepared.funding.id);
+    if (!pdf) throw new Error("The receipt could not be created.");
+    await sendAdvisorClientLetter(sql, {
+      to: prepared.to,
+      name: prepared.name,
+      advisorId: prepared.advisor.id,
+      subject: prepared.subject,
+      message: prepared.message,
+      panelHtml: prepared.panelHtml,
+      closing: prepared.closing,
+      step: "payment_approved",
+      relatedId: prepared.funding.id,
+      attachments: [{ filename: "payment-receipt.pdf", content: pdf }],
+    });
+    const { sendTelegramNotice } = await import("@/lib/mail.server");
+    const receiptUrl = await receiptPublicLink(sql, prepared.funding.id);
+    await sendTelegramNotice(sql, "Payment receipt sent", [`${prepared.name} (${prepared.to}) was emailed the payment receipt. The certificate is active.`, receiptUrl].filter(Boolean).join("\n")).catch(() => undefined);
+    return { ok: true as const };
+  });
+
 async function prepareTransferReceived(sql: Sql, id: string) {
   const rows = await sql<{ id: string; email: string; status: string; advisor_id: string; signer_name: string }>`
     select id, email, status, coalesce(advisor_id, '') as advisor_id, coalesce(signer_name, '') as signer_name
@@ -6001,11 +6171,6 @@ async function prepareTransferReceived(sql: Sql, id: string) {
   const months = Number((row?.term_label || "").match(/(\d+)/)?.[1] || 0);
   const when = row?.uploaded_at ? new Date(row.uploaded_at) : new Date();
   const stamp = wireStamp(Number.isNaN(when.getTime()) ? new Date() : when);
-  const valueIso = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(Number.isNaN(when.getTime()) ? new Date() : when);
-  const [valueYear, valueMonth, valueDay] = valueIso.split("-").map(Number);
-  const maturityIso = valueYear && valueMonth && valueDay && months
-    ? new Date(Date.UTC(valueYear, valueMonth - 1 + months, valueDay)).toISOString().slice(0, 10)
-    : valueIso;
   const amountNumber = Number(String(row?.amount || "").replace(/[^0-9.]/g, ""));
   const amount = Number.isFinite(amountNumber) ? amountNumber.toLocaleString("en-US", { style: "currency", currency: "USD" }) : row?.amount || "";
   const { wireProcessingLetter, applyEmailStyle } = await import("@/lib/email-templates");
@@ -6021,7 +6186,6 @@ async function prepareTransferReceived(sql: Sql, id: string) {
     reference: billing.crn,
     term: months ? `${months} Month${months === 1 ? "" : "s"}` : row?.term_label || "",
     apy: rate,
-    maturity: longDate(maturityIso),
     originatorName: name.toUpperCase(),
     originatorBank: String(payload?.bankName || "").trim().toUpperCase(),
     advisor: {
@@ -6088,7 +6252,7 @@ export const sendTransferReceived = createServerFn({ method: "POST" })
     await ensureMailColumn(sql);
     await sql`
       insert into notifications (id, audience, recipient, step, subject, body, html, related_id, delivery, resend_id, mail_status, mail_provider, advisor_id)
-      values (${crypto.randomUUID()}, 'client', ${prepared.funding.email}, 'payment_uploaded', ${prepared.letter.subject}, ${prepared.letter.text}, ${html}, ${prepared.funding.id}, 'sent', ${sent.messageId}, 'sent', ${sent.provider}, ${prepared.advisor.id})
+      values (${crypto.randomUUID()}, 'client', ${prepared.funding.email}, 'payment_uploaded', ${prepared.letter.subject}, ${prepared.letter.text}, ${prepared.html}, ${prepared.funding.id}, 'sent', ${sent.messageId}, 'sent', ${sent.provider}, ${prepared.advisor.id})
     `;
     await sendTelegramNotice(sql, "Transfer received email sent", `${prepared.name} (${prepared.funding.email}) was emailed that the wire is being processed.`).catch(() => undefined);
     return { ok: true as const, email: prepared.funding.email };
@@ -6138,8 +6302,9 @@ async function paymentReceiptPreview(sql: Sql, id: string) {
   const row = meta[0];
   if (!row || row.status !== "payment_approved") throw new Error("Mark the invoice paid before sending a receipt.");
   const name = await investorName(sql, row.email);
+  const recipients = await leadRecipientList(sql, row.email);
   const body = await detailText(sql, await fundingDetail(sql, id));
-  const { advisorNoteLetter, applyEmailStyle, renderStep } = await import("@/lib/email-templates");
+  const { advisorNoteLetter, applyEmailStyle, renderStep, receiptConfirmationPanel } = await import("@/lib/email-templates");
   const { readEmailStyles, readPortalOrigin, readMailConfig } = await import("@/lib/mail.server");
   const styles = await readEmailStyles(sql);
   const settings = await sql<{ key: string; value: string }>`select key, value from site_settings where key in ('company_name', 'company_phone', 'email_logo')`;
@@ -6147,15 +6312,16 @@ async function paymentReceiptPreview(sql: Sql, id: string) {
   const companyPhone = settings.find((item) => item.key === "company_phone")?.value?.trim() || "";
   const logo = settings.find((item) => item.key === "email_logo")?.value || null;
   const origin = (await readPortalOrigin(sql)).replace(/\/$/, "");
-  if (row.origin === "desk") {
-    if (!row.advisor_id) throw new Error("Assign an advisor before emailing this client.");
+  if (row.advisor_id) {
     const advisors = await sql<{ name: string; phone: string; email: string; mailbox: string; role: string; personal_phone: string }>`
       select name, phone, email, coalesce(mailbox, '') as mailbox, coalesce(role, '') as role, coalesce(personal_phone, '') as personal_phone
       from advisors where id = ${row.advisor_id}
     `;
     const advisor = advisors[0];
-    if (!advisor?.mailbox) throw new Error("Choose an advisor with a verified mailbox.");
+    if (!advisor?.mailbox) throw new Error("The advisor needs a verified mailbox before this letter can be sent.");
     const copy = DESK_MAIL.payment_approved ?? { subject: "Your payment receipt", message: "Your payment receipt is attached." };
+    const facts = await receiptFacts(sql, await fundingDetail(sql, id));
+    const panel = facts ? receiptConfirmationPanel({ ...facts, company }) : { html: "", text: "" };
     const letter = advisorNoteLetter({
       company,
       companyPhone,
@@ -6163,12 +6329,14 @@ async function paymentReceiptPreview(sql: Sql, id: string) {
       pageUrl: origin,
       advisor: { name: advisor.name, phone: advisor.phone, email: advisor.email || advisor.mailbox, mailbox: advisor.mailbox, role: advisor.role, personalPhone: advisor.personal_phone },
       greeting: `Dear ${name},`,
-      message: [copy.message, "", body].filter(Boolean).join("\n"),
+      message: copy.message.replaceAll("{{company}}", company),
+      panelHtml: panel.html,
+      closing: (copy.closing || "").replaceAll("{{company}}", company),
     });
     return {
       subject: copy.subject,
       html: applyEmailStyle(letter.html, styles.advisor, styles.colors),
-      to: row.email,
+      to: recipients,
       fromName: advisor.name,
       fromEmail: advisor.mailbox,
     };
@@ -6185,7 +6353,7 @@ async function paymentReceiptPreview(sql: Sql, id: string) {
     transactionalStyle: styles.transactional,
     emailColors: styles.colors,
   });
-  return { subject: letter.subject, html: letter.html, to: row.email, fromName: company, fromEmail: mail.from };
+  return { subject: letter.subject, html: letter.html, to: recipients, fromName: company, fromEmail: mail.from };
 }
 
 export const previewPaymentReceipt = createServerFn({ method: "POST" })
@@ -6206,6 +6374,155 @@ export const sendPaymentReceipt = createServerFn({ method: "POST" })
     if (!pdf) throw new Error("The receipt could not be created.");
     const receipt = [{ filename: "payment-receipt.pdf", content: pdf }];
     await sendFundingClient(sql, { id: data.id, step: "payment_approved", attachments: receipt, clientAttachments: receipt });
+    const meta = await sql<{ email: string }>`select email from fundings where id = ${data.id}`;
+    const email = meta[0]?.email || "";
+    const name = email ? await investorName(sql, email) : "Client";
+    const to = email ? await leadRecipientList(sql, email) : email;
+    const { sendTelegramNotice } = await import("@/lib/mail.server");
+    const receiptUrl = await receiptPublicLink(sql, data.id);
+    await sendTelegramNotice(sql, "Payment receipt sent", [`${name} (${to}) was emailed the payment receipt. The certificate is active.`, receiptUrl].filter(Boolean).join("\n")).catch(() => undefined);
+    return { ok: true as const };
+  });
+
+async function ensurePortalLogin(sql: Sql, email: string, name: string, phone = "") {
+  await sql`alter table applications add column if not exists portal_password_pending text not null default ''`;
+  const existing = await sql<{ id: string; pending: string }>`
+    select id, coalesce(portal_password_pending, '') as pending
+    from applications where lower(email) = ${email}
+    order by submitted_at desc limit 1
+  `;
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const password = existing[0]?.pending?.trim() || Array.from(randomBytes(12), (byte) => alphabet[byte % alphabet.length]).join("");
+  const { hashPassword } = await import("@/lib/passwords.server");
+  const passwordHash = await hashPassword(password);
+  let id = existing[0]?.id || "";
+  if (id) {
+    await sql`
+      update applications
+      set status = 'approved', password_hash = ${passwordHash}, portal_password_pending = ${password}, applicant_name = coalesce(nullif(applicant_name, ''), ${name})
+      where id = ${id}
+    `;
+  } else {
+    const { EMPTY_FORM } = await import("@/lib/application-data");
+    const parts = name.split(/\s+/).filter(Boolean);
+    const { password: _ignoredPassword, confirmPassword: _ignoredConfirm, ...base } = EMPTY_FORM;
+    void _ignoredPassword;
+    void _ignoredConfirm;
+    const payload = { ...base, firstName: parts[0] || name, surname: parts.slice(1).join(" "), email, phone, process: "portal" as const, source: "desk-cd" };
+    id = crypto.randomUUID();
+    await sql`
+      insert into applications (id, status, applicant_name, email, account_type, currency, payload, password_hash, portal_password_pending)
+      values (${id}, ${"approved"}, ${name}, ${email}, ${"Individual"}, ${"USD"}, ${JSON.stringify(payload)}::jsonb, ${passwordHash}, ${password})
+    `;
+  }
+  await sql`
+    insert into investor_users (email, password_hash, application_id)
+    values (${email}, ${passwordHash}, ${id})
+    on conflict (email) do update
+    set password_hash = excluded.password_hash, application_id = excluded.application_id
+  `;
+  return { id, password };
+}
+
+async function portalLetterPreview(sql: Sql, id: string) {
+  await sql`alter table fundings add column if not exists contact_phone text not null default ''`;
+  const meta = await sql<{ advisor_id: string; email: string; status: string; signer_name: string; phone: string }>`
+    select coalesce(advisor_id, '') as advisor_id, email, status, coalesce(signer_name, '') as signer_name, coalesce(contact_phone, '') as phone
+    from fundings where id = ${id}
+  `;
+  const row = meta[0];
+  if (!row || (row.status !== "payment_approved" && row.status !== "instructions_sent")) throw new Error("Generate the invoice before sending portal access.");
+  if (!row.advisor_id) throw new Error("Assign an advisor before sending this letter.");
+  const advisors = await sql<{ name: string; phone: string; email: string; mailbox: string; role: string; personal_phone: string }>`
+    select name, phone, email, coalesce(mailbox, '') as mailbox, coalesce(role, '') as role, coalesce(personal_phone, '') as personal_phone
+    from advisors where id = ${row.advisor_id}
+  `;
+  const advisor = advisors[0];
+  if (!advisor?.mailbox) throw new Error("The advisor needs a verified mailbox before this letter can be sent.");
+  const name = row.signer_name.trim() || await investorName(sql, row.email);
+  const login = await ensurePortalLogin(sql, row.email.trim().toLowerCase(), name, row.phone);
+  const { advisorNoteLetter, applyEmailStyle, receiptConfirmationPanel } = await import("@/lib/email-templates");
+  const { readEmailStyles, readPortalOrigin } = await import("@/lib/mail.server");
+  const settings = await sql<{ key: string; value: string }>`select key, value from site_settings where key in ('company_name', 'company_phone', 'email_logo')`;
+  const company = settings.find((item) => item.key === "company_name")?.value?.trim() || DEFAULT_COMPANY_NAME;
+  const origin = (await readPortalOrigin(sql)).replace(/\/$/, "");
+  const facts = await receiptFacts(sql, await fundingDetail(sql, id));
+  const sentReceipt = await sql<{ id: string }>`
+    select id from notifications
+    where related_id = ${id}::text and step = 'payment_approved' and audience = 'client' and delivery = 'sent'
+    limit 1
+  `;
+  if (sentReceipt[0] && row.status !== "payment_approved") {
+    await sql`
+      update fundings
+      set status = 'payment_approved', payment_approved_at = coalesce(payment_approved_at, now())
+      where id = ${id} and status = 'instructions_sent'
+    `;
+  }
+  const pending = row.status !== "payment_approved" && !sentReceipt[0];
+  const panel = facts ? receiptConfirmationPanel({ ...facts, company, pending, portal: { email: row.email.trim().toLowerCase(), password: login.password, login: origin ? `${origin}/login` : "" } }) : { html: "", text: "" };
+  const subject = "Your investor portal sign-in";
+  const message = pending
+    ? "A sign-in for the investor portal is ready. Use the email and temporary password below, then change the password after you sign in."
+    : "The payment has been approved and the certificate is active. The receipt is attached. The investor portal sign-in is below. Change the temporary password after you sign in.";
+  const letter = advisorNoteLetter({
+    company,
+    companyPhone: settings.find((item) => item.key === "company_phone")?.value?.trim() || "",
+    logo: settings.find((item) => item.key === "email_logo")?.value || null,
+    pageUrl: origin,
+    advisor: { name: advisor.name, phone: advisor.phone, email: advisor.email || advisor.mailbox, mailbox: advisor.mailbox, role: advisor.role, personalPhone: advisor.personal_phone },
+    greeting: `Dear ${name},`,
+    message,
+    panelHtml: panel.html,
+  });
+  const styles = await readEmailStyles(sql);
+  return {
+    subject,
+    html: applyEmailStyle(letter.html, styles.advisor, styles.colors),
+    text: letter.text,
+    message,
+    panelHtml: panel.html,
+    to: await leadRecipientList(sql, row.email),
+    fromName: advisor.name,
+    fromEmail: advisor.mailbox,
+    name,
+    advisorId: row.advisor_id,
+    applicationId: login.id,
+    attachment: pending ? "" : "payment-receipt.pdf",
+  };
+}
+
+export const previewPortalLetter = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").trim() }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const prepared = await portalLetterPreview(await getSql(), data.id);
+    return { subject: prepared.subject, html: prepared.html, to: prepared.to, fromName: prepared.fromName, fromEmail: prepared.fromEmail, attachment: prepared.attachment };
+  });
+
+export const sendPortalLetter = createServerFn({ method: "POST" })
+  .validator((input: { id: string }) => ({ id: (input.id || "").trim() }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const prepared = await portalLetterPreview(sql, data.id);
+    const pdf = prepared.attachment ? await paymentReceiptPdf(sql, data.id) : "";
+    await sendAdvisorClientLetter(sql, {
+      to: prepared.to,
+      name: prepared.name,
+      advisorId: prepared.advisorId,
+      subject: prepared.subject,
+      message: prepared.message,
+      panelHtml: prepared.panelHtml,
+      step: "portal_login",
+      relatedId: data.id,
+      attachments: pdf ? [{ filename: "payment-receipt.pdf", content: pdf }] : [],
+    });
+    await sql`update applications set portal_password_pending = '' where id = ${prepared.applicationId}`;
+    const { sendTelegramNotice } = await import("@/lib/mail.server");
+    await sendTelegramNotice(sql, "Portal sign-in sent", `${prepared.name} (${prepared.to}) was emailed the portal sign-in. The temporary password is not included in this notice.`).catch(() => undefined);
     return { ok: true as const };
   });
 
@@ -7151,6 +7468,8 @@ type FundingMail = {
   advisor_phone: string | null;
   promo_apy: string | null;
   final_apy: string | null;
+  created_at: string | null;
+  payment_approved_at: string | null;
 };
 
 async function readCompanyName(sql: Sql) {
@@ -7184,12 +7503,39 @@ async function fundingDetail(sql: Sql, id: string) {
     select f.email, f.term_label, f.amount, f.frequency, f.status,
            f.deposit_code, f.account_number, f.reference_number,
            f.promo_apy, f.final_apy,
+           to_char(f.created_at at time zone 'UTC', 'YYYY-MM-DD') as created_at,
+           to_char(f.payment_approved_at at time zone 'UTC', 'YYYY-MM-DD') as payment_approved_at,
            a.name as advisor_name, a.phone as advisor_phone
     from fundings f
     left join advisors a on a.id = f.advisor_id
     where f.id = ${id}
   `;
   return rows[0] ?? null;
+}
+
+async function receiptFacts(sql: Sql, row: FundingMail | null) {
+  if (!row) return null;
+  const rates = row.final_apy ? { promo: row.promo_apy || "—", final: row.final_apy } : ratesFor(row.term_label, row.amount, (await loadPromo(sql)).tiers);
+  const months = Number(row.term_label.match(/(\d+)/)?.[1] || 0);
+  const base = row.term_label.match(/([\d.]+)%/)?.[1] || "";
+  const digits = String(row.account_number || "").replace(/\D/g, "");
+  const final = !rates.final || rates.final === "—" ? "" : rates.final.includes("%") ? rates.final : `${rates.final}%`;
+  const opened = (row.payment_approved_at || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const [year, month, day] = opened.split("-").map(Number);
+  const mature = year && month && day && months ? new Date(Date.UTC(year, month - 1 + months, day)).toISOString().slice(0, 10) : "";
+  return {
+    term: months ? `${months} Month${months === 1 ? "" : "s"}` : row.term_label || "",
+    amount: row.amount || "",
+    baseApy: base ? `${base}%` : "",
+    promoApy: rates.promo && rates.promo !== "—" ? rates.promo : "",
+    finalApy: final,
+    activated: longDate(opened),
+    maturity: mature ? longDate(mature) : "",
+    reference: row.reference_number || "",
+    depositCode: row.deposit_code || "",
+    accountEnding: digits.length >= 4 ? digits.slice(-4) : "",
+    advisor: row.advisor_name || "",
+  };
 }
 
 async function detailText(sql: Sql, row: FundingMail | null) {
@@ -7242,7 +7588,8 @@ const DESK_MAIL: Partial<Record<MailStep, { subject: string; message: string }>>
   },
   payment_approved: {
     subject: "Your payment receipt",
-    message: "Your advisor approved the payment. This certificate is active. The payment receipt is attached. Keep it with your records.",
+    message: "We are pleased to confirm that your payment has been approved and your Certificate of Deposit (CD) is now ACTIVE.\n\nYour payment receipt is attached for your records. Please find your account confirmation details below.",
+    closing: "Thank you for choosing {{company}}. We appreciate your trust and look forward to serving your banking needs.\n\nIf you have any questions or require assistance, please don't hesitate to contact us.",
   },
   investment_cancelled: {
     subject: "Your certificate request was cancelled",
@@ -7263,15 +7610,21 @@ async function sendFundingClient(
   const detail = await fundingDetail(sql, input.id);
   const name = await investorName(sql, row.email);
   const body = await detailText(sql, detail);
-  if (row.origin === "desk") {
+  if (row.origin === "desk" || (input.step === "payment_approved" && row.advisor_id)) {
     if (!row.advisor_id) throw new Error("Assign an advisor before emailing this client.");
     const copy = DESK_MAIL[input.step] ?? { subject: "A note from your advisor", message: "Your advisor has an update on this certificate." };
+    const to = input.step === "payment_approved" ? await leadRecipientList(sql, row.email) : row.email;
+    const { receiptConfirmationPanel } = await import("@/lib/email-templates");
+    const facts = input.step === "payment_approved" ? await receiptFacts(sql, detail) : null;
+    const firm = facts ? await readCompanyName(sql) : "";
     await sendAdvisorClientLetter(sql, {
-      to: row.email,
+      to,
       name,
       advisorId: row.advisor_id,
       subject: copy.subject,
-      message: [copy.message, "", body].filter(Boolean).join("\n"),
+      message: input.step === "payment_approved" ? copy.message : [copy.message, "", body].filter(Boolean).join("\n"),
+      panelHtml: facts ? receiptConfirmationPanel({ ...facts, company: firm }).html : undefined,
+      closing: input.step === "payment_approved" ? copy.closing : undefined,
       step: input.step,
       relatedId: input.id,
       attachments: input.attachments,
@@ -7463,7 +7816,7 @@ export const listNotifications = createServerFn({ method: "GET" }).handler(async
       step: row.step,
       subject: row.subject,
       body: row.body,
-      html: row.html ?? "",
+      html: (row.html ?? "").replace(/src="cid:logo\.[a-z0-9]+"/gi, 'src="/email-logo"'),
       delivery: row.delivery,
       resendId: row.resend_id || "",
       mailStatus: row.mail_status || "",

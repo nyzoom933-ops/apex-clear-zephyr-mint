@@ -901,6 +901,12 @@ function earnedInterest(principal: number, rate: number, opened: string, months:
   return cdPortfolioValue(principal, String(rate * 100), opened, portfolioAsOf(), months).interest;
 }
 
+function valueAtMaturity(principal: number, rate: number, opened: string, months: number) {
+  const end = maturityOn(opened, months);
+  if (!end) return principal;
+  return cdPortfolioValue(principal, String(rate * 100), opened.slice(0, 10), end.toISOString().slice(0, 10), months).current;
+}
+
 function elapsed(start: string, end: Date | null) {
   const opened = Date.parse(`${start}T00:00:00Z`);
   const matures = end?.getTime() ?? opened;
@@ -1129,6 +1135,17 @@ function Celebration({ position, onOpen }: { position: FundingPosition; onOpen: 
   );
 }
 
+function welcomeName(payload: { firstName?: string; surname?: string }) {
+  const first = String(payload.firstName || "").trim();
+  const surname = String(payload.surname || "").trim();
+  const titled = first.match(/^(Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Sir|Madam)\.?(?:\s+|$)/i);
+  if (!titled) return first;
+  const raw = titled[1];
+  const prefix = `${raw.charAt(0).toUpperCase()}${raw.slice(1).toLowerCase()}.`;
+  const last = surname || first.slice(titled[0].length).trim().split(/\s+/).filter(Boolean).pop() || "";
+  return last ? `${prefix} ${last}` : prefix;
+}
+
 function Dashboard({
   account,
   holdings,
@@ -1149,7 +1166,7 @@ function Dashboard({
   const waiting = pipeline.map((position) => ({ position, ...investmentRates(position, offer) }));
   const total = lines.reduce((sum, line) => sum + line.principal, 0);
   const earned = lines.reduce((sum, line) => sum + earnedInterest(line.principal, line.rate, line.position.createdAt, line.months), 0);
-  const maturityInterest = lines.reduce((sum, line) => sum + line.principal * (Math.pow(1 + line.rate, line.months / 12) - 1), 0);
+  const maturityValue = lines.reduce((sum, line) => sum + valueAtMaturity(line.principal, line.rate, line.position.createdAt, line.months), 0);
   const blended = total > 0 ? lines.reduce((sum, line) => sum + line.principal * line.rate, 0) / total : 0;
   const toSign = waiting.filter((line) => !line.position.signed && line.position.status !== "cancelled");
   const awaitingCall = waiting.filter((line) => line.position.status === "pending" && line.position.signed);
@@ -1176,7 +1193,7 @@ function Dashboard({
   return (
     <section className="mt-6">
       <p className="text-xs font-semibold tracking-widest text-primary uppercase">Dashboard</p>
-      <h1 className="mt-2 text-3xl font-semibold">Welcome, {account.payload.firstName}</h1>
+      <h1 className="mt-2 text-3xl font-semibold">Welcome, {welcomeName(account.payload)}</h1>
       <p className="mt-2 max-w-2xl text-fg">
         {holdings.length === 0 && pipeline.length === 0
           ? "You do not have a certificate yet."
@@ -1195,7 +1212,7 @@ function Dashboard({
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Committed" value={money(total)} icon={Wallet} />
         <Stat label="Interest earned" value={money(earned)} icon={Landmark} />
-        <Stat label="Value at maturity" value={money(total + maturityInterest)} icon={LayoutDashboard} />
+        <Stat label="Value at maturity" value={money(maturityValue)} icon={LayoutDashboard} />
         <Stat label={holdings.length === 1 ? "APY" : "Average APY"} value={total ? formatApy(blended) : "—"} icon={Percent} />
       </div>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">

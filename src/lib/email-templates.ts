@@ -38,7 +38,7 @@ export function mailStepLabel(step: string) {
   return STEPS[step as MailStep]?.label || step;
 }
 
-export const ADVISOR_MAIL_STEPS = new Set<MailStep>(["lead_intro", "lead_application", "lead_promo", "lead_invite_reminder", "lead_extension", "lead_htr", "lead_htr_call", "lead_followup", "lead_promo_reminder", "lead_exclusive", "lead_exclusive_fdic", "lead_cdars", "lead_cdars_intro", "lead_wealth", "lead_account_ready", "invoice_advisor", "inbox_note"]);
+export const ADVISOR_MAIL_STEPS = new Set<MailStep>(["lead_intro", "lead_application", "lead_promo", "lead_invite_reminder", "lead_extension", "lead_htr", "lead_htr_call", "lead_followup", "lead_promo_reminder", "lead_exclusive", "lead_exclusive_fdic", "lead_cdars", "lead_cdars_intro", "lead_wealth", "lead_account_ready", "invoice_advisor", "inbox_note", "portal_login"]);
 
 export type MailAudience = "client" | "admin";
 
@@ -670,9 +670,10 @@ function signatureTextLink(label: string, href: string) {
   return `<a href="${escapeHtml(href)}" style="color:#1a1a1a; text-decoration:none;">${safe}</a>`;
 }
 
-export function advisorNoteLetter(input: { company: string; companyPhone?: string; logo?: string | null; advisor: MailAdvisor; greeting: string; message: string; quote?: string; pageUrl?: string; logoCid?: string }) {
+export function advisorNoteLetter(input: { company: string; companyPhone?: string; logo?: string | null; advisor: MailAdvisor; greeting: string; message: string; quote?: string; pageUrl?: string; logoCid?: string; details?: Array<[string, string]>; panelHtml?: string; closing?: string }) {
   const sign = advisorSignature(input.advisor, input.company);
-  const message = messageHtml(input.message);
+  const message = input.panelHtml ? "" : messageHtml(input.message);
+  const details = input.panelHtml || certificatePanel(input.details || []);
   const quote = input.quote?.trim()
     ? `<tr><td style="padding:8px 36px 8px 36px;"><p style="margin:0; padding:12px 14px; border-left:3px solid #d6e4ef; color:#5a6a7a; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:20px;">${escapeHtml(input.quote.trim()).replace(/\n/g, "<br>")}</p></td></tr>`
     : "";
@@ -693,6 +694,8 @@ export function advisorNoteLetter(input: { company: string; companyPhone?: strin
         <tr><td style="padding:28px 36px 8px 36px;">
           <p style="margin:0; font-size:15px; line-height:23px;">${escapeHtml(input.greeting)}</p>
           <div style="margin:14px 0 0 0; font-size:15px; line-height:23px;">${message}</div>
+          ${details}
+          ${input.panelHtml ? "" : closingParagraphs(input.closing)}
         </td></tr>
         ${quote}
         <tr><td style="padding:4px 36px 8px 36px;">${sign.html}</td></tr>
@@ -705,8 +708,121 @@ export function advisorNoteLetter(input: { company: string; companyPhone?: strin
   </table>
 </body>
 </html>`;
-  const text = [input.greeting, "", input.message, input.quote?.trim() ? `\n${input.quote.trim()}` : "", "", sign.text, phone ? `We're here to help. Call ${phone}.` : ""].filter(Boolean).join("\n");
+  const detailText = (input.details || []).map(([label, value]) => `${label}: ${value}`).join("\n");
+  const text = [input.greeting, "", input.message, detailText, input.closing?.trim() || "", input.quote?.trim() ? `\n${input.quote.trim()}` : "", "", sign.text, phone ? `We're here to help. Call ${phone}.` : ""].filter(Boolean).join("\n");
   return { html, text };
+}
+
+function closingParagraphs(value?: string) {
+  return (value || "").split(/\n\n+/).map((part) => part.trim()).filter(Boolean).map((part) => `<p style="margin:18px 0 0 0; font-size:15px; line-height:23px;">${escapeHtml(part)}</p>`).join("");
+}
+
+export function receiptConfirmationPanel(input: { term: string; amount: string; baseApy: string; promoApy: string; finalApy: string; activated: string; maturity: string; reference: string; depositCode: string; accountEnding: string; advisor: string; company: string; portal?: { email: string; password: string; login: string } | null; pending?: boolean }) {
+  const firm = input.company.trim() || "us";
+  const rows: Array<{ label: string; value: string; kind: "text" | "final" | "status" }> = [
+    { label: "CD Term", value: input.term, kind: "text" },
+    { label: "Activation Date", value: input.activated, kind: "text" },
+    { label: "Maturity Date", value: input.maturity, kind: "text" },
+    { label: "Deposit Amount", value: input.amount, kind: "text" },
+    { label: "Base APY", value: input.baseApy, kind: "text" },
+    { label: "Promotional APY Bonus", value: input.promoApy, kind: "text" },
+    { label: "Final APY", value: input.finalApy, kind: "final" },
+    { label: "Account Status", value: input.pending ? "Pending" : "ACTIVE", kind: input.pending ? "text" : "status" },
+  ].filter((row) => row.value.trim());
+  const cell = "padding:8px 14px; border-bottom:1px solid #e6e6e6; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px; color:#222222;";
+  const line = (row: { label: string; value: string; kind: "text" | "final" | "status" }) => {
+    const background = row.kind === "final" ? "background:#e7f2fb;" : "background:#ffffff;";
+    const value = row.kind === "final"
+      ? `<strong style="font-size:18px; line-height:20px; color:#0d3b66;">${escapeHtml(row.value)}</strong>`
+      : row.kind === "status"
+        ? `<span style="color:#1f8f45; font-weight:700; letter-spacing:-0.03em;">&#10003;&nbsp;ACTIVE</span>`
+        : escapeHtml(row.value);
+    const label = row.kind === "final" ? `<strong>${escapeHtml(row.label)}</strong>` : escapeHtml(row.label);
+    return `<tr>
+      <td width="52%" style="width:52%; ${cell} ${background}">${label}</td>
+      <td width="48%" style="width:48%; ${cell} ${background} text-align:right;">${value}</td>
+    </tr>`;
+  };
+  const info = [
+    ["Reference Number:", input.reference],
+    ["Deposit Code:", input.depositCode],
+    ["Account Number:", input.accountEnding ? `Ending in ${input.accountEnding}` : ""],
+    ["Account Advisor:", input.advisor],
+  ].filter(([, value]) => value.trim());
+  const text = [
+    "We are pleased to confirm that your payment has been approved and your Certificate of Deposit (CD) is now ACTIVE.",
+    "Your CD is Active",
+    "Your payment receipt is attached for your records. Please find your account confirmation details below.",
+    "CERTIFICATE OF DEPOSIT",
+    "ACCOUNT CONFIRMATION",
+    ...rows.map((row) => `${row.label}: ${row.kind === "status" ? "ACTIVE" : row.value}`),
+    "ACCOUNT INFORMATION",
+    ...info.map(([label, value]) => `${label} ${value}`),
+    input.portal ? "PORTAL SIGN-IN" : "",
+    input.portal ? `Sign-in email: ${input.portal.email}` : "",
+    input.portal ? `Temporary password: ${input.portal.password}` : "",
+    input.portal?.login ? `Sign in: ${input.portal.login}` : "",
+    input.portal ? "Change this password after you sign in." : "",
+    `Thank you for choosing ${firm}. We appreciate your trust and look forward to serving your banking needs.`,
+    "If you have any questions or require assistance, please don't hesitate to contact us.",
+  ].filter(Boolean).join("\n");
+  const active = !input.pending;
+  const portalBox = input.portal ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; margin-top:16px; border:1px solid #d5dde6; border-collapse:separate;">
+      <tr><td style="background:#0d3b66; padding:10px 14px; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; font-weight:700; letter-spacing:0.6px; color:#ffffff;">PORTAL SIGN-IN</td></tr>
+      <tr><td style="padding:12px 14px;">
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px; color:#333333;">Sign-in email</p>
+        <p style="margin:2px 0 10px 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; font-weight:700; color:#111111;">${escapeHtml(input.portal.email)}</p>
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px; color:#333333;">Temporary password</p>
+        <p style="margin:2px 0 10px 0; font-family:Consolas, 'Courier New', monospace; font-size:18px; line-height:24px; font-weight:700; letter-spacing:0.4px; color:#0d3b66;">${escapeHtml(input.portal.password)}</p>
+        ${input.portal.login ? `<p style="margin:0 0 8px 0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px;"><a href="${escapeHtml(input.portal.login)}" style="color:#006fcf; font-weight:700; text-decoration:underline;">Sign in to the portal</a></p>` : ""}
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; color:#555555;">Change this password after you sign in.</p>
+      </td></tr>
+    </table>` : "";
+  const html = `${active
+    ? `<p style="margin:14px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:23px; color:#222222;">We are pleased to confirm that your payment has been approved and your Certificate of Deposit (CD) is now <strong style="color:#1f8f45; font-weight:700; letter-spacing:-0.03em;">ACTIVE</strong>.</p>
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:16px 0 0 0;"><tr>
+      <td style="background:#1f9d55; border-radius:22px; padding:8px 16px 8px 8px;">
+        <span style="display:inline-block; width:26px; height:26px; background:#ffffff; border-radius:13px; color:#1f9d55; font-size:16px; font-weight:700; line-height:26px; text-align:center; font-family:Arial, Helvetica, sans-serif;">&#10003;</span>
+        <span style="display:inline-block; padding-left:10px; color:#ffffff; font-family:Arial, Helvetica, sans-serif; font-size:16px; line-height:26px; font-weight:700;">Your CD is Active</span>
+      </td>
+    </tr></table>
+    <p style="margin:16px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:23px; color:#222222;">${input.portal ? "Your payment receipt is attached for your records. Your investor portal sign-in is below." : "Your payment receipt is attached for your records. Please find your account confirmation details below."}</p>`
+    : `<p style="margin:14px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:23px; color:#222222;">A sign-in for the investor portal is ready. Use the email and temporary password below.</p>`}
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; margin-top:16px; border:1px solid #d7d7d7; border-collapse:collapse;">
+      <tr><td colspan="2" style="background:#0d3b66; padding:12px 12px 10px 12px; text-align:center;">
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:16px; line-height:20px; font-weight:700; letter-spacing:1px; color:#ffffff;">CERTIFICATE OF DEPOSIT</p>
+        <p style="margin:4px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:11px; line-height:14px; letter-spacing:2px; color:#ffffff;">ACCOUNT CONFIRMATION</p>
+      </td></tr>
+      ${rows.map(line).join("")}
+    </table>
+    ${info.length ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; margin-top:16px; border:1px solid #d5dde6; border-collapse:separate;">
+      <tr><td style="background:#0d3b66; padding:10px 14px; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; font-weight:700; letter-spacing:0.6px; color:#ffffff;">ACCOUNT INFORMATION</td></tr>
+      <tr><td style="padding:8px 14px 12px 14px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          ${info.map(([label, value]) => `<tr>
+            <td style="padding:6px 12px 6px 0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px; color:#333333;">${escapeHtml(label)}</td>
+            <td style="padding:6px 0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px; font-weight:700; color:#111111;">${escapeHtml(value)}</td>
+          </tr>`).join("")}
+        </table>
+      </td></tr>
+    </table>` : ""}
+    ${portalBox}
+    <p style="margin:18px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:23px; color:#222222;">Thank you for choosing <strong>${escapeHtml(firm)}</strong>. We appreciate your trust and look forward to serving your banking needs.</p>
+    <p style="margin:14px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:23px; color:#222222;">If you have any questions or require assistance, please don't hesitate to contact us.</p>`;
+  return { html, text };
+}
+
+function certificatePanel(rows: Array<[string, string]>) {
+  const filled = rows.filter(([, value]) => String(value || "").trim());
+  if (!filled.length) return "";
+  const line = (label: string, value: string, tint: boolean) => `<tr>
+      <td width="46%" style="width:46%; padding:8px 10px; background:${tint ? "#f3f3f3" : "#ffffff"}; border:1px solid #e4e4e4; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; color:#333333;">${escapeHtml(label)}</td>
+      <td width="54%" style="width:54%; padding:8px 10px; background:#ffffff; border:1px solid #e4e4e4; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; text-align:right; color:#222222;">${escapeHtml(value)}</td>
+    </tr>`;
+  return `<p style="margin:18px 0 10px 0; font-family:Arial, Helvetica, sans-serif; font-size:18px; line-height:24px; font-weight:700; color:#1565c0;">Certificate</p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; border-collapse:collapse; table-layout:fixed;">
+      ${filled.map(([label, value], index) => line(label, value, index % 2 === 0)).join("")}
+    </table>`;
 }
 
 function messageHtml(source: string) {
@@ -2673,7 +2789,6 @@ export function wireProcessingLetter(input: {
   reference: string;
   term: string;
   apy: string;
-  maturity: string;
   originatorName: string;
   originatorBank?: string;
   advisor?: MailAdvisor;
@@ -2700,7 +2815,6 @@ export function wireProcessingLetter(input: {
     ["Term", input.term],
     ["Interest Rate (APY)", input.apy],
     ["Deposit Amount", input.amount],
-    ["Maturity Date", input.maturity],
     ["Funding Instructions", "Funds to be applied to new CD account once wire is completed"],
   ] as const;
   const pair = (label: string, value: string, tint: boolean) => {
@@ -2908,10 +3022,12 @@ function layout(input: { eyebrow: string; greeting: string; lead: string; lines:
 </html>`;
 }
 
-function emailLogoSrc(logo: string | null | undefined, _pageUrl: string | undefined) {
+function emailLogoSrc(logo: string | null | undefined, pageUrl: string | undefined) {
   const stored = logo?.trim() || "";
-  if (/^data:image\//i.test(stored)) return `/email-logo?v=${logoVersion(stored)}`;
-  return safeImage(stored);
+  if (!/^data:image\//i.test(stored)) return safeImage(stored);
+  const path = `/email-logo?v=${logoVersion(stored)}`;
+  const origin = (pageUrl || "").trim().replace(/\/$/, "");
+  return /^https?:\/\//i.test(origin) ? `${origin}${path}` : path;
 }
 
 function logoVersion(value: string) {

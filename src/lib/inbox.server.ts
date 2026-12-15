@@ -689,25 +689,25 @@ export async function sendInboxMail(
     companyPhone,
     logo,
     pageUrl,
-    logoCid: logoFile?.filename || "",
     advisor: { name: advisor.name, phone: advisor.phone, email: advisor.email, mailbox: advisor.mailbox, role: advisor.role, personalPhone: advisor.personal_phone },
     greeting: input.toName.trim() ? `Dear ${input.toName.trim()},` : "Hello,",
     message,
   });
   const styles = await readEmailStyles(sql);
   const replyTo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(advisor.email) ? advisor.email : advisor.mailbox;
+  const html = applyEmailStyle(letter.html, styles.advisor, styles.colors);
+  const outbound = logoFile ? html.replace(/src="(?:https?:\/\/[^"]+)?\/email-logo[^"]*"/g, `src="cid:${logoFile.filename}"`) : html;
   const sent = await sendFromMailbox(sql, {
     to,
     subject,
     text: letter.text,
-    html: applyEmailStyle(letter.html, styles.advisor, styles.colors),
+    html: outbound,
     fromAddress: advisor.mailbox,
     replyTo,
     replyName: advisor.name,
     attachments: logoFile ? [logoFile] : [],
   });
   if (sent.delivery !== "sent") throw new Error(sent.error || "The message was not accepted. Check the advisor mailbox in SMTP2GO.");
-  const html = applyEmailStyle(letter.html, styles.advisor, styles.colors);
   const messageId = crypto.randomUUID();
   await ensureMailColumn(sql);
   await sql`

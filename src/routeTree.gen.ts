@@ -19,6 +19,7 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PortalRouteImport } from './routes/portal'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as InvoiceTokenRouteImport } from './routes/invoice/$token'
+import { Route as ReceiptTokenRouteImport } from './routes/receipt/$token'
 import { Route as ApiCronBackupRouteImport } from './routes/api/cron/backup'
 import { Route as ApiCronInboxRouteImport } from './routes/api/cron/inbox'
 import { Route as ApiCronLeadRemindersRouteImport } from './routes/api/cron/lead-reminders'
@@ -74,6 +75,11 @@ const InvoiceTokenRoute = InvoiceTokenRouteImport.update({
   path: '/invoice/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReceiptTokenRoute = ReceiptTokenRouteImport.update({
+  id: '/receipt/$token',
+  path: '/receipt/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCronBackupRoute = ApiCronBackupRouteImport.update({
   id: '/api/cron/backup',
   path: '/api/cron/backup',
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/portal': typeof PortalRoute
   '/reset-password': typeof ResetPasswordRoute
   '/invoice/$token': typeof InvoiceTokenRoute
+  '/receipt/$token': typeof ReceiptTokenRoute
   '/api/cron/backup': typeof ApiCronBackupRoute
   '/api/cron/inbox': typeof ApiCronInboxRoute
   '/api/cron/lead-reminders': typeof ApiCronLeadRemindersRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/portal': typeof PortalRoute
   '/reset-password': typeof ResetPasswordRoute
   '/invoice/$token': typeof InvoiceTokenRoute
+  '/receipt/$token': typeof ReceiptTokenRoute
   '/api/cron/backup': typeof ApiCronBackupRoute
   '/api/cron/inbox': typeof ApiCronInboxRoute
   '/api/cron/lead-reminders': typeof ApiCronLeadRemindersRoute
@@ -139,6 +147,7 @@ export interface FileRoutesById {
   '/portal': typeof PortalRoute
   '/reset-password': typeof ResetPasswordRoute
   '/invoice/$token': typeof InvoiceTokenRoute
+  '/receipt/$token': typeof ReceiptTokenRoute
   '/api/cron/backup': typeof ApiCronBackupRoute
   '/api/cron/inbox': typeof ApiCronInboxRoute
   '/api/cron/lead-reminders': typeof ApiCronLeadRemindersRoute
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/portal'
     | '/reset-password'
     | '/invoice/$token'
+    | '/receipt/$token'
     | '/api/cron/backup'
     | '/api/cron/inbox'
     | '/api/cron/lead-reminders'
@@ -173,6 +183,7 @@ export interface FileRouteTypes {
     | '/portal'
     | '/reset-password'
     | '/invoice/$token'
+    | '/receipt/$token'
     | '/api/cron/backup'
     | '/api/cron/inbox'
     | '/api/cron/lead-reminders'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/portal'
     | '/reset-password'
     | '/invoice/$token'
+    | '/receipt/$token'
     | '/api/cron/backup'
     | '/api/cron/inbox'
     | '/api/cron/lead-reminders'
@@ -206,6 +218,7 @@ export interface RootRouteChildren {
   PortalRoute: typeof PortalRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   InvoiceTokenRoute: typeof InvoiceTokenRoute
+  ReceiptTokenRoute: typeof ReceiptTokenRoute
   ApiCronBackupRoute: typeof ApiCronBackupRoute
   ApiCronInboxRoute: typeof ApiCronInboxRoute
   ApiCronLeadRemindersRoute: typeof ApiCronLeadRemindersRoute
@@ -284,6 +297,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InvoiceTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/receipt/$token': {
+      id: '/receipt/$token'
+      path: '/receipt/$token'
+      fullPath: '/receipt/$token'
+      preLoaderRoute: typeof ReceiptTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/cron/backup': {
       id: '/api/cron/backup'
       path: '/api/cron/backup'
@@ -326,6 +346,7 @@ const rootRouteChildren: RootRouteChildren = {
   PortalRoute: PortalRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   InvoiceTokenRoute: InvoiceTokenRoute,
+  ReceiptTokenRoute: ReceiptTokenRoute,
   ApiCronBackupRoute: ApiCronBackupRoute,
   ApiCronInboxRoute: ApiCronInboxRoute,
   ApiCronLeadRemindersRoute: ApiCronLeadRemindersRoute,
