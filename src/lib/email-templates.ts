@@ -1,4 +1,5 @@
 import { DEFAULT_COMPANY_NAME } from "@/lib/company";
+import { CDARS_INTRO_NOTE, DEFAULT_CDARS_INTRO_RATES } from "@/lib/cdars";
 import { amountRange, formatBonus, formatOfferDate, parseApy, type PromoOffer } from "@/lib/promo";
 import { sampleWealthIntroLetter } from "@/lib/wealth-letter";
 
@@ -263,7 +264,7 @@ const STEPS: Record<MailStep, StepCopy> = {
   },
   lead_cdars_intro: {
     label: "CDARS introduction",
-    clientSubject: "An introduction to CDARS",
+    clientSubject: "Competitive CD rates through CDARS",
     clientLead: "",
     clientNext: "",
     adminSubject: "CDARS introduction sent to {{name}}",
@@ -728,7 +729,8 @@ export function receiptConfirmationPanel(input: { term: string; amount: string; 
     { label: "Promotional APY Bonus", value: input.promoApy, kind: "text" },
     { label: "Final APY", value: input.finalApy, kind: "final" },
     { label: "Account Status", value: input.pending ? "Pending" : "ACTIVE", kind: input.pending ? "text" : "status" },
-  ].filter((row) => row.value.trim());
+  ];
+  const visible = rows.filter((row) => row.value.trim());
   const cell = "padding:8px 14px; border-bottom:1px solid #e6e6e6; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:20px; color:#222222;";
   const line = (row: { label: string; value: string; kind: "text" | "final" | "status" }) => {
     const background = row.kind === "final" ? "background:#e7f2fb;" : "background:#ffffff;";
@@ -755,7 +757,7 @@ export function receiptConfirmationPanel(input: { term: string; amount: string; 
     "Your payment receipt is attached for your records. Please find your account confirmation details below.",
     "CERTIFICATE OF DEPOSIT",
     "ACCOUNT CONFIRMATION",
-    ...rows.map((row) => `${row.label}: ${row.kind === "status" ? "ACTIVE" : row.value}`),
+    ...visible.map((row) => `${row.label}: ${row.kind === "status" ? "ACTIVE" : row.value}`),
     "ACCOUNT INFORMATION",
     ...info.map(([label, value]) => `${label} ${value}`),
     input.portal ? "PORTAL SIGN-IN" : "",
@@ -793,7 +795,7 @@ export function receiptConfirmationPanel(input: { term: string; amount: string; 
         <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:16px; line-height:20px; font-weight:700; letter-spacing:1px; color:#ffffff;">CERTIFICATE OF DEPOSIT</p>
         <p style="margin:4px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:11px; line-height:14px; letter-spacing:2px; color:#ffffff;">ACCOUNT CONFIRMATION</p>
       </td></tr>
-      ${rows.map(line).join("")}
+      ${visible.map(line).join("")}
     </table>
     ${info.length ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%; margin-top:16px; border:1px solid #d5dde6; border-collapse:separate;">
       <tr><td style="background:#0d3b66; padding:10px 14px; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:18px; font-weight:700; letter-spacing:0.6px; color:#ffffff;">ACCOUNT INFORMATION</td></tr>
@@ -2158,6 +2160,7 @@ export function cdUpdateLetter(input: {
         name: `${item.months}-Month CD`,
         opened: formatLongDate(item.openedOn),
         term: `${item.months} months`,
+        maturity: formatLongDate(addCalendarMonths(item.openedOn, item.months)),
         rate: formatAccountApy(item.apy),
         principal: roundCents(item.principal),
         current: value.current,
@@ -2174,10 +2177,10 @@ export function cdUpdateLetter(input: {
   const message = [
     intro,
     "",
-    "CD | Open Date | Term | Rate | Principal | Interest Earned | Current Value",
-    ":--- | :--- | :--- | ---: | ---: | ---: | ---:",
-    ...rows.map((row) => `${row.name} | ${row.opened} | ${row.term} | ${row.rate} | ${portfolioMoney(row.principal)} | ${portfolioMoney(row.interest)} | ${portfolioMoney(row.current)}`),
-    `**Total** |  |  |  | **${portfolioMoney(totals.principal)}** | **${portfolioMoney(totals.interest)}** | **${portfolioMoney(totals.current)}**`,
+    "CD | Open Date | Term | Maturity | Rate | Principal | Interest Earned | Current Value",
+    ":--- | :--- | :--- | :--- | ---: | ---: | ---: | ---:",
+    ...rows.map((row) => `${row.name} | ${row.opened} | ${row.term} | ${row.maturity} | ${row.rate} | ${portfolioMoney(row.principal)} | ${portfolioMoney(row.interest)} | ${portfolioMoney(row.current)}`),
+    `**Total** |  |  |  |  | **${portfolioMoney(totals.principal)}** | **${portfolioMoney(totals.interest)}** | **${portfolioMoney(totals.current)}**`,
     "",
     close,
   ].join("\n");
@@ -2591,6 +2594,7 @@ export function cdarsIntroLetter(input: {
   leadName: string;
   company: string;
   terms?: { months: number; apy: string }[];
+  rateNote?: string;
   advisor?: MailAdvisor;
   logo?: string | null;
   portalUrl?: string;
@@ -2598,62 +2602,78 @@ export function cdarsIntroLetter(input: {
 }) {
   const company = input.company.trim() || DEFAULT_COMPANY_NAME;
   const name = input.leadName.trim() || "Client";
-  const subject = "An introduction to CDARS";
+  const subject = "Competitive CD rates through CDARS";
   const terms = (input.terms || []).filter((term) => term.apy.trim());
+  const note = (input.rateNote || CDARS_INTRO_NOTE).trim();
   const logo = emailLogoSrc(input.logo, input.portalUrl);
+  const origin = (input.portalUrl || "").trim().replace(/\/$/, "");
+  const icon = (file: string) => /^https?:\/\//i.test(origin) ? `${origin}/email/${file}` : `/email/${file}`;
   const mark = logo
     ? `<img src="${logo}" alt="${escapeHtml(company)}" height="32" style="display:block;height:32px;width:auto;border:0;">`
     : `<span style="font-family:Arial, Helvetica, sans-serif; font-size:26px; font-weight:700; letter-spacing:1px; color:#ffffff;">${escapeHtml(company)}</span>`;
   const sign = advisorSignature(input.advisor, company, { closing: "Sincerely" });
   const help = companyHelp(input.companyPhone);
   const shown = (term: { apy: string }) => term.apy.replace(/\s*APY/i, "").replace(/%/g, "");
+  const rows = terms.map((term, index) => `<tr><td style="padding:11px 16px; font-size:16px; color:#12315c; background:${index % 2 ? "#e7f0fa" : "#f4f8fc"};">${term.months} Months</td><td style="padding:11px 16px; font-size:16px; font-weight:700; color:#12315c; text-align:right; background:${index % 2 ? "#e7f0fa" : "#f4f8fc"};">${escapeHtml(shown(term))}%</td></tr>`).join("");
   const table = terms.length
-    ? `<p style="margin:22px 0 0 0; font-size:16px; line-height:22px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:#12315c;">Current terms</p>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:12px; border:1px solid #d6e4ef;"><tr>${terms.map((term) => `<td style="background:#006fcf; color:#ffffff; padding:10px 8px; text-align:center; font-size:12px; font-weight:700;">${term.months}-MONTH</td>`).join("")}</tr><tr>${terms.map((term) => `<td style="background:#f7fbfe; padding:16px 8px; text-align:center; font-size:22px; font-weight:700; color:#12315c;">${escapeHtml(shown(term))}% <span style="font-size:12px; color:#006fcf;">APY</span></td>`).join("")}</tr><tr>${terms.map(() => `<td style="padding:8px; text-align:center; font-size:13px; color:#333333; border-top:1px solid #d6e4ef;">Fixed rate</td>`).join("")}</tr></table>`
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:18px auto 0 auto; max-width:420px; border-collapse:separate; border-spacing:0;">
+        <tr><td style="background:#12315c; color:#ffffff; padding:12px 16px; font-size:14px; font-weight:700; letter-spacing:1px; text-align:center; border-radius:8px 0 0 0;">TERM</td><td style="background:#12315c; color:#ffffff; padding:12px 16px; font-size:14px; font-weight:700; letter-spacing:1px; text-align:center; border-radius:0 8px 0 0;">APY</td></tr>
+        ${rows}
+      </table>
+      <p style="margin:10px 0 0 0; font-size:12px; line-height:18px; font-style:italic; color:#5a6a7a; text-align:center;">${escapeHtml(note)}</p>`
     : "";
+  const advantages = [
+    ["cdars-shield.png", "Expanded FDIC Insurance", "Access expanded FDIC insurance coverage on qualifying deposits."],
+    ["cdars-chart.png", "Competitive Opportunities", "Explore attractive CD rates from a network of participating banks."],
+    ["cdars-hands.png", "One Banking Relationship", "Manage your CDs through one trusted banking partner."],
+    ["cdars-laptop.png", "Simplified Coordination", "Enjoy consolidated reporting and a streamlined experience."],
+  ];
+  const cards = advantages.map(([file, title, copy]) => `<td width="25%" valign="top" align="center" style="border:1px solid #d5e2ef; border-radius:8px; padding:10px 8px 8px 8px; font-family:Arial, Helvetica, sans-serif; text-align:center;"><img src="${icon(file)}" alt="" width="40" height="40" style="display:block;width:40px;height:40px;border:0;margin:0 auto;"><p style="margin:6px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:16px; font-weight:700; color:#12315c; text-align:center;">${title}</p><p style="margin:4px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:15px; font-weight:400; color:#3d4d5c; text-align:center;">${copy}</p></td>`).join("");
   const text = [
     `Dear ${name},`,
-    `Thank you for your interest in ${company}. I wanted to introduce a certificate program for larger placements that need FDIC insurance beyond a single bank.`,
-    "CDARS, the Certificate of Deposit Account Registry Service, places $500,000 to $50 million in certificates held at other FDIC-insured banks. You keep one relationship with us and receive one statement for the whole placement.",
-    "Funds are allocated so the amount at any one bank, including interest paid at maturity, stays within FDIC coverage. That limit is currently $250,000 per depositor, per insured bank, per ownership category.",
-    "You choose a 1-month, 3-month, 6-month, or 12-month term. You may also name any banks that should not be used.",
-    ...terms.map((term) => `${term.months}-month CDARS ${shown(term)}% APY, fixed`),
-    "One competitive rate is paid on the entire amount. The rate is fixed for the term you choose. Interest is compounded daily and paid at maturity.",
-    "The minimum placement is $500,000. The maximum is $50 million. An early withdrawal is subject to a penalty.",
-    "If this fits what you are looking for, reply to this email or call us. We will walk through the terms and send the application when you are ready.",
+    `Through our participation in the CDARS program, ${company} can provide access to a network of participating banks, potentially offering expanded FDIC insurance coverage for eligible deposits.`,
+    ...advantages.map(([, title, copy]) => `${title}. ${copy}`),
+    ...terms.map((term) => `${term.months} months: ${shown(term)}% APY`),
+    terms.length ? note : "",
+    "Reply to this email or call us for current rates and availability.",
     sign.text,
   ].filter(Boolean).join("\n\n");
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0; padding:0; background:#f2f5f8; font-family:Arial, Helvetica, sans-serif; color:#1a1a1a;">
-  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">CDARS places $500,000 to $50 million in certificates across FDIC-insured banks, with one statement.</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f2f5f8;"><tr><td align="center" style="padding:20px 10px;">
+<body style="margin:0; padding:0; background:#f4f7fb; font-family:Georgia, 'Times New Roman', serif; color:#1a1a1a;">
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">Competitive CD rates through CDARS. One banking relationship.</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f4f7fb;"><tr><td align="center" style="padding:16px 8px;">
     <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="max-width:640px; width:100%; background:#ffffff;">
       <tr><td style="background:#006fcf; padding:16px 32px;">${mark}</td></tr>
       <tr><td style="background:#12315c; height:4px; font-size:0; line-height:0;">&nbsp;</td></tr>
-      <tr><td style="padding:28px 36px 24px 36px;">
-        <p style="margin:0; font-size:13px; letter-spacing:1.2px; text-transform:uppercase; color:#006fcf; font-weight:700;">Certificate of deposit</p>
-        <h1 style="margin:8px 0 0 0; font-size:26px; line-height:32px; color:#12315c;">An introduction to CDARS</h1>
-        <p style="margin:16px 0 0 0; font-size:15px; line-height:23px;">Dear ${escapeHtml(name)},</p>
-        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">Thank you for your interest in ${escapeHtml(company)}. I wanted to introduce a certificate program for larger placements that need FDIC insurance beyond a single bank.</p>
-        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;"><strong>CDARS</strong>, the Certificate of Deposit Account Registry Service, places <strong>$500,000 to $50 million</strong> in certificates held at other FDIC-insured banks. You keep one relationship with ${escapeHtml(company)} and receive one statement for the whole placement.</p>
-        <p style="margin:22px 0 0 0; font-size:16px; line-height:22px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:#12315c;">How it works</p>
-        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">Funds are allocated among banks so the amount at any one institution, including interest paid at maturity, stays within FDIC coverage. That limit is currently <strong>$250,000 per depositor, per insured bank, per ownership category</strong>.</p>
-        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">You choose a <strong>1-month, 3-month, 6-month, or 12-month</strong> term. You may also name any banks that should not be used.</p>
+      <tr><td align="center" style="padding:26px 32px 8px 32px;">
+        <h1 style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:32px; line-height:36px; letter-spacing:0.4px; color:#12315c;">COMPETITIVE CD RATES</h1>
+        <p style="margin:8px 0 0 0; font-size:18px; line-height:24px; font-style:italic; color:#12315c;">More opportunities. One banking relationship.</p>
+        <div style="width:72px; height:2px; margin:10px auto 0 auto; background:#c4a35a; font-size:0; line-height:0;">&nbsp;</div>
+        <p style="margin:16px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140;">Dear ${escapeHtml(name)},</p>
+        <p style="margin:10px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140;">Through our participation in the <strong>CDARS</strong> program, we can provide access to a network of participating financial institutions, potentially offering expanded FDIC insurance coverage for eligible deposits.</p>
         ${table}
-        <p style="margin:22px 0 0 0; font-size:16px; line-height:22px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:#12315c;">What the placement pays</p>
-        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">1. One competitive rate on the entire amount.<br>2. A fixed rate for the term you choose.<br>3. Interest compounded daily and paid at maturity.</p>
-        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">The minimum placement is <strong>$500,000</strong>. The maximum is <strong>$50 million</strong>. An early withdrawal is subject to a penalty.</p>
-        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">If this fits what you are looking for, reply to this email or call us. We will walk through the terms and send the application when you are ready.</p>
+      </td></tr>
+      <tr><td align="center" style="padding:18px 28px 6px 28px;">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+          <td style="width:48px; height:2px; background:#c4a35a; font-size:0;">&nbsp;</td>
+          <td style="padding:0 10px; font-family:Georgia, 'Times New Roman', serif; font-size:16px; letter-spacing:0.6px; color:#12315c; font-weight:700;">THE CDARS ADVANTAGE</td>
+          <td style="width:48px; height:2px; background:#c4a35a; font-size:0;">&nbsp;</td>
+        </tr></table>
+      </td></tr>
+      <tr><td style="padding:8px 16px 18px 16px;">
+        <table role="presentation" width="100%" cellspacing="8" cellpadding="0" border="0" style="border-collapse:separate; border-spacing:8px;"><tr>${cards}</tr></table>
+      </td></tr>
+      <tr><td align="center" style="background:#12315c; padding:22px 28px; color:#ffffff;">
+        <p style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:22px; letter-spacing:0.6px; color:#ffffff;">LET’S EXPLORE YOUR OPTIONS</p>
+        <p style="margin:6px 0 0 0; font-size:16px; font-style:italic; color:#ffffff;">Contact our team for current rates and availability.</p>
+        <div style="width:88px; height:2px; margin:10px auto; background:#c4a35a; font-size:0; line-height:0;">&nbsp;</div>
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:21px; color:#ffffff;">${help}</p>
+      </td></tr>
+      <tr><td style="padding:16px 28px 8px 28px; font-family:Arial, Helvetica, sans-serif;">
+        <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">CDARS is a registered service mark of IntraFi Network LLC. Deposits placed through CDARS are subject to program terms and conditions. FDIC insurance coverage is subject to applicable ownership limits, aggregation rules, and other requirements. Deposits at the same FDIC-insured institution in the same ownership category are aggregated for insurance purposes.</p>
         <div style="margin:12px 0 0 0;">${sign.html}</div>
-      </td></tr>
-      <tr><td class="help-bar" style="background:#12315c; padding:18px 36px; color:#ffffff;">
-        <p style="margin:0 0 4px 0; font-size:14px; font-weight:700; color:#ffffff;">We’re here to help.</p>
-        <p style="margin:0; font-size:14px; line-height:21px; color:#ffffff;">For assistance or to speak with a representative, ${help}</p>
-      </td></tr>
-      <tr><td style="padding:16px 36px 22px 36px; background:#f7fbfe;">
-        <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">CDARS placements are certificates issued by FDIC-insured banks. Insurance is subject to FDIC limits and ownership rules. Rates, if shown, can change before an application is submitted. A penalty may apply to an early withdrawal.</p>
-        <p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#8a9aaa;">${companyCredit(company)}</p>
+        <p style="margin:12px 0 0 0; font-size:11px; line-height:16px; color:#8a9aaa; text-align:center;">${companyCredit(company)}</p>
       </td></tr>
     </table>
   </td></tr></table>
@@ -2668,12 +2688,8 @@ function sampleCdarsIntroLetter(portalUrl?: string, advisor?: MailAdvisor, compa
     portalUrl,
     advisor,
     companyPhone,
-    terms: [
-      { months: 1, apy: "4.00%" },
-      { months: 3, apy: "4.10%" },
-      { months: 6, apy: "4.20%" },
-      { months: 12, apy: "4.35%" },
-    ],
+    terms: DEFAULT_CDARS_INTRO_RATES,
+    rateNote: CDARS_INTRO_NOTE,
   }).html;
 }
 

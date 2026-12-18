@@ -36,6 +36,9 @@ fi
 chmod 600 "${SECRET}"
 chown root:root "${SECRET}"
 PASSWORD="$(tr -d '[:space:]' < "${SECRET}")"
+printf 'HOST=%s\n' "${HOST}" > /etc/asterisk/desk.env
+chmod 600 /etc/asterisk/desk.env
+chown root:root /etc/asterisk/desk.env
 
 PUBLIC_IP="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
 if [[ ! "${PUBLIC_IP}" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
@@ -102,6 +105,15 @@ systemctl enable asterisk
 systemctl restart asterisk
 sleep 2
 
+APP_GROUP="$(stat -c '%G' /var/www/app 2>/dev/null || echo deploy)"
+install -d -o root -g root -m 755 /usr/local/lib/desk-phone
+install -o root -g root -m 755 "${SCRIPT_DIR}/desk-phone-agent.mjs" /usr/local/lib/desk-phone/agent.mjs
+install -o root -g root -m 755 "${SCRIPT_DIR}/configure-trunk.sh" /usr/local/lib/desk-phone/configure-trunk.sh
+sed "s/DESK_GROUP_VALUE/${APP_GROUP}/" "${SCRIPT_DIR}/desk-phone-agent.service" > /etc/systemd/system/desk-phone-agent.service
+systemctl daemon-reload
+systemctl enable desk-phone-agent
+systemctl restart desk-phone-agent
+
 RESOLVED="$(getent ahostsv4 "${HOST}" | awk '{print $1; exit}' || true)"
 echo
 echo "Phone switch is up."
@@ -111,7 +123,8 @@ echo "SIP username: desk"
 echo "SIP password: ${PASSWORD}"
 echo "Authorization username: leave blank"
 echo
-echo "Paste those into the desk under Phone, Hosted SIP line. The password is also in ${SECRET}."
+echo "Paste those into the desk under Phone, or use “Add this server’s phone line” there. The password is also in ${SECRET}."
+echo "The carrier trunk is saved from the same Phone page. SSH is not needed again unless you reinstall."
 if [[ "${RESOLVED}" != "${PUBLIC_IP}" ]]; then
   echo "DNS for ${HOST} does not point at ${PUBLIC_IP} yet. Add that A record or the browser cannot connect."
 fi
@@ -127,5 +140,4 @@ if ! asterisk -rx "pjsip show endpoint desk" | grep -q 'desk'; then
   echo "The desk endpoint did not load." >&2
   exit 1
 fi
-echo "Endpoint desk is registered with Asterisk. The carrier trunk is not configured yet."
-echo "When you have the carrier host and username, run deploy/asterisk/configure-trunk.sh"
+echo "Endpoint desk is loaded. Open Phone on the desk to add this line and save the carrier trunk."

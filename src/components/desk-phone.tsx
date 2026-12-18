@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { deleteSipTrunk, getSipTrunk, listSipTrunks, lookupInboundLead, saveSipTrunk } from "@/lib/admin.functions";
+import { adoptDeskLine, deleteSipTrunk, getPhoneSwitch, getSipTrunk, listSipTrunks, lookupInboundLead, saveCarrierTrunk, saveSipTrunk } from "@/lib/admin.functions";
 
 type TrunkRow = { id: string; name: string; wss: string; domain: string; user: string; authUser?: string; callerId: string; hasPassword: boolean };
 type TrunkDraft = { id: string; name: string; wss: string; domain: string; user: string; authUser: string; password: string; callerId: string; hasPassword: boolean };
@@ -642,6 +642,111 @@ function PhoneDock() {
 const controlClass = "mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-primary";
 const emptyTrunk: TrunkDraft = { id: "", name: "", wss: "", domain: "", user: "", authUser: "", password: "", callerId: "", hasPassword: false };
 
+type SwitchInfo = {
+  installed?: boolean;
+  running?: boolean;
+  domain?: string;
+  wss?: string;
+  deskReady?: boolean;
+  trunkHost?: string;
+  trunkUser?: string;
+  trunkCallerId?: string;
+  trunkTransport?: string;
+  trunkPort?: string;
+  trunkAuthUser?: string;
+  trunkFromUser?: string;
+  trunkMatch?: string;
+  trunkQualify?: string;
+  trunkRegister?: boolean;
+  trunkHasPassword?: boolean;
+  trunkState?: string;
+};
+
+function PhoneSwitch({ onLineAdded }: { onLineAdded: () => Promise<void> }) {
+  const [info, setInfo] = useState<SwitchInfo | null>(null);
+  const [host, setHost] = useState("");
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const [authUser, setAuthUser] = useState("");
+  const [fromUser, setFromUser] = useState("");
+  const [callerId, setCallerId] = useState("");
+  const [transport, setTransport] = useState("udp");
+  const [port, setPort] = useState("");
+  const [match, setMatch] = useState("");
+  const [qualify, setQualify] = useState("0");
+  const [noRegister, setNoRegister] = useState(false);
+  const [pending, setPending] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  function applyInfo(next: SwitchInfo) {
+    setInfo(next);
+    setHost(next.trunkHost || "");
+    setUser(next.trunkUser || "");
+    setAuthUser(next.trunkAuthUser || "");
+    setFromUser(next.trunkFromUser || "");
+    setCallerId(next.trunkCallerId || "");
+    setTransport(next.trunkTransport === "tls" ? "tls" : "udp");
+    setPort(next.trunkPort || "");
+    setMatch(next.trunkMatch || "");
+    setQualify(next.trunkQualify || "0");
+    setNoRegister(next.trunkRegister === false);
+    setPassword("");
+  }
+  useEffect(() => {
+    getPhoneSwitch().then((next) => applyInfo(next as SwitchInfo)).catch(() => setInfo({ installed: false }));
+  }, []);
+  if (!info) return <p className="mt-6 text-sm text-fg">Checking the phone switch…</p>;
+  if (!info.installed) {
+    return <p className="mt-6 max-w-2xl text-sm text-fg">The phone switch is not installed on this server. SSH is needed only once, to run <span className="font-semibold text-primary">deploy/asterisk/install.sh</span>. After that, the line and the carrier trunk are saved here.</p>;
+  }
+  const state = info.trunkState === "Registered" ? "Registered" : info.trunkState === "Off" ? "No registration. The carrier must send calls to this server." : info.trunkState === "Unregistered" ? "Not registered" : "Not configured";
+  return <form className="mt-6 grid max-w-xl gap-3 rounded-lg border border-border bg-surface p-4 sm:grid-cols-2" onSubmit={(event) => {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setPending("trunk");
+    saveCarrierTrunk({ data: { host, user, password, authUser, fromUser, callerId, transport, port, match, qualify, noRegister } })
+      .then((next) => {
+        applyInfo(next as SwitchInfo);
+        setNotice("Carrier trunk saved on this server.");
+      })
+      .catch((caught) => setError(caught instanceof Error && caught.message ? caught.message : "The trunk could not be saved."))
+      .finally(() => setPending(""));
+  }}>
+    <h2 className="text-lg font-semibold text-primary sm:col-span-2">Phone switch on this server</h2>
+    <p className="text-sm text-fg sm:col-span-2">Asterisk is on this VPS. Add its browser line, then save the carrier trunk. Nothing else needs SSH.</p>
+    <p className="text-sm text-fg sm:col-span-2">{info.running ? "Asterisk is running." : "Asterisk is not running."} {info.deskReady ? `Desk line ${info.domain || ""} is loaded.` : "Desk line is not loaded."} Trunk: {state}</p>
+    {notice ? <p className="text-sm text-fg sm:col-span-2">{notice}</p> : null}
+    {error ? <p className="text-sm text-danger sm:col-span-2">{error}</p> : null}
+    <div className="sm:col-span-2">
+      <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => {
+        setError("");
+        setNotice("");
+        setPending("line");
+        adoptDeskLine()
+          .then(() => onLineAdded())
+          .then(() => setNotice("This server’s phone line was added. Connect it above."))
+          .catch((caught) => setError(caught instanceof Error && caught.message ? caught.message : "The phone line could not be added."))
+          .finally(() => setPending(""));
+      }}>{pending === "line" ? "Adding…" : "Add this server’s phone line"}</button>
+    </div>
+    <label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Carrier host</span><input className={controlClass} value={host} placeholder="sip.carrier.example" onChange={(event) => setHost(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">SIP username</span><input className={controlClass} value={user} onChange={(event) => setUser(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Caller ID</span><input className={controlClass} value={callerId} placeholder="+18005551212" onChange={(event) => setCallerId(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Authorization username</span><input className={controlClass} value={authUser} placeholder="Blank if it matches the username" onChange={(event) => setAuthUser(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">From user</span><input className={controlClass} value={fromUser} placeholder="Blank to use the caller ID" onChange={(event) => setFromUser(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Transport</span><select className={controlClass} value={transport} onChange={(event) => setTransport(event.target.value)}><option value="udp">UDP</option><option value="tls">TLS</option></select></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Port</span><input className={controlClass} value={port} placeholder={transport === "tls" ? "5061" : "5060"} onChange={(event) => setPort(event.target.value.replace(/\D/g, "").slice(0, 5))} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Inbound match</span><input className={controlClass} value={match} placeholder="Blank to use the carrier host" onChange={(event) => setMatch(event.target.value)} /></label>
+    <label className="block text-sm"><span className="font-semibold text-primary">Qualify, seconds</span><input className={controlClass} value={qualify} onChange={(event) => setQualify(event.target.value.replace(/\D/g, "").slice(0, 4))} /></label>
+    <label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Trunk password</span><input type="password" autoComplete="new-password" className={controlClass} value={password} placeholder={info.trunkHasPassword ? "Saved on the server. Enter a new password to replace it." : "Carrier password"} onChange={(event) => setPassword(event.target.value)} /></label>
+    <label className="flex items-start gap-2 text-sm text-fg sm:col-span-2"><input type="checkbox" className="mt-1" checked={noRegister} onChange={(event) => setNoRegister(event.target.checked)} /><span>Do not register. The carrier authenticates this server by IP.</span></label>
+    <div className="sm:col-span-2">
+      <button type="submit" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""}>{pending === "trunk" ? "Saving…" : "Save carrier trunk"}</button>
+    </div>
+  </form>;
+}
+
 export function DeskPhone() {
   const phone = usePhone();
   const [trunkDraft, setTrunkDraft] = useState<TrunkDraft>(emptyTrunk);
@@ -720,6 +825,7 @@ export function DeskPhone() {
           </button>
         </div>
       </div>
+      {phone.canManage ? <PhoneSwitch onLineAdded={phone.reloadTrunks} /> : null}
       {phone.canManage ? (
         <form
           className="mt-6 grid max-w-xl gap-3 rounded-lg border border-border bg-surface p-4 sm:grid-cols-2"

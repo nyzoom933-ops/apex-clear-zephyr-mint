@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { createFileRoute } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, ChevronDown, Menu, X } from "lucide-react";
+import { Activity, ArrowLeftRight, BadgeCheck, Building2, Check, ChevronDown, CircleDollarSign, Contact, FileText, GitBranch, Image, Inbox, Landmark, LayoutDashboard, Mail, MailOpen, Mails, Menu, Palette, Percent, Phone, Receipt, Send, Settings, SlidersHorizontal, UserRound, Users, X } from "lucide-react";
 import { headerActionClass, SiteHeader, useBrand } from "@/components/site-header";
 import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, DEFAULT_TRUST_BLOCKS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, makePromoCode, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter } from "@/lib/email-templates";
 import { DeskPhone, PhoneProvider, usePhone } from "@/components/desk-phone";
@@ -69,6 +69,7 @@ import {
   deleteFunding,
   createClientFunding,
   saveExistingActiveCd,
+  saveExistingClientCds,
   sendActiveCdUpdate,
   updateActiveCdReferences,
   clearDatabase,
@@ -84,6 +85,7 @@ import {
   testCloudSetup,
   saveMailSetup,
   saveSmtpSetup,
+  saveShortLinkSetup,
   saveTelegramSetup,
   lookupTelegramChats,
   setDeskSwitch,
@@ -114,9 +116,14 @@ import {
   sendAdvisorInvoice,
   listInvoiceMail,
   saveInvoiceBilling,
+  listInvoicePresets,
+  saveInvoicePreset,
+  deleteInvoicePreset,
   approveInvoice,
   getCdTerms,
   getCdarsRates,
+  getCdarsIntroRates,
+  saveCdarsIntroRates,
   getBrokeredOffers,
   saveBrokeredOffers,
   getInvestmentTypes,
@@ -124,6 +131,7 @@ import {
   DEFAULT_THEME,
 } from "@/lib/admin.functions";
 import { dollarInputError, formatBonus, matchTier, parseApy, promoMonths } from "@/lib/promo";
+import { applyInvoicePreset } from "@/lib/invoice-billing";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({ meta: [{ title: "Operations · Account Holding" }] }),
@@ -327,7 +335,13 @@ function Cabinet({
               kind: "promo"
             });
             setTab("leads");
-          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "phone" ? <DeskPhone /> : tab === "inbox" ? <InboxPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "leads" ? <LeadsPanel focus={emailFocus} lockedAdvisorId={advisorDesk ? actor.advisorId : ""} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel locked={advisorDesk} /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div></PhoneProvider>;
+          }} /> : tab === "pipeline-assisted" ? <IntroOpensPanel assistedOnly onOpenSection={setTab} onApplication={lead => {
+            setEmailFocus({
+              lead,
+              kind: "promo"
+            });
+            setTab("leads");
+          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "phone" ? <DeskPhone /> : tab === "inbox" ? <InboxPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "leads" ? <LeadsPanel focus={emailFocus} lockedAdvisorId={advisorDesk ? actor.advisorId : ""} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel locked={advisorDesk} /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-presets" ? <InvoicePresetsSettings /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div></PhoneProvider>;
 }
 function LetterPreview({
   html,
@@ -352,47 +366,95 @@ function LetterPreview({
 }
 async function copyLetterImage(frame, setStatus, head) {
   setStatus("Copying…");
+  let restore = () => {};
   try {
     const doc = frame?.contentDocument;
     const root = doc?.body;
     if (!root) throw new Error("The preview is not ready.");
-    const width = Math.max(root.scrollWidth, doc.documentElement.scrollWidth, 640);
-    const host = document.createElement("div");
-    host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;z-index:-1;pointer-events:none;background:#f2f5f8;`;
-    if (head) {
-      const banner = document.createElement("div");
-      banner.className = "border-b border-border bg-white px-5 py-4 text-sm text-primary";
-      banner.innerHTML = head.innerHTML;
-      host.appendChild(banner);
-    }
-    const style = doc.querySelector("style");
-    if (style) host.appendChild(style.cloneNode(true));
-    const inner = document.createElement("div");
-    inner.innerHTML = root.innerHTML;
-    host.appendChild(inner);
-    document.body.appendChild(host);
-    try {
-      const { default: html2canvas } = await import("html2canvas");
-      const canvas = await html2canvas(host, {
-        backgroundColor: "#f2f5f8",
-        scale: 2,
-        width,
-        windowWidth: width,
-        useCORS: true
-      });
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-      if (!blob) throw new Error("Could not make the image.");
-      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Copy the image from an HTTPS address. This page is not a secure page.");
-      await navigator.clipboard.write([new ClipboardItem({
-        "image/png": blob
-      })]);
-      setStatus("Screenshot copied.");
-    } finally {
-      host.remove();
-    }
+    restore = await inlineLetterImages(root);
+    const width = Math.max(frame.clientWidth, root.clientWidth, 320);
+    const height = Math.max(root.scrollHeight, doc.documentElement.scrollHeight);
+    const { default: html2canvas } = await import("html2canvas");
+    const letter = await html2canvas(root, {
+      foreignObjectRendering: true,
+      backgroundColor: "#f2f5f8",
+      scale: 2,
+      width,
+      height,
+      windowWidth: width,
+      windowHeight: height,
+      x: 0,
+      y: 0,
+      useCORS: true,
+      scrollX: 0,
+      scrollY: 0
+    });
+    const header = head ? await html2canvas(head, {
+      backgroundColor: "#ffffff",
+      scale: 2,
+      width,
+      windowWidth: width,
+      useCORS: true
+    }) : null;
+    const canvas = document.createElement("canvas");
+    canvas.width = letter.width;
+    canvas.height = letter.height + (header ? header.height : 0);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not make the image.");
+    if (header) context.drawImage(header, 0, 0, letter.width, header.height);
+    context.drawImage(letter, 0, header ? header.height : 0);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("Could not make the image.");
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Copy the image from an HTTPS address. This page is not a secure page.");
+    await navigator.clipboard.write([new ClipboardItem({
+      "image/png": blob
+    })]);
+    setStatus("Screenshot copied.");
   } catch (caught) {
     setStatus(caught instanceof Error && caught.message ? caught.message : "Could not copy the screenshot.");
+  } finally {
+    restore();
   }
+}
+async function inlineLetterImages(root) {
+  const images = [...root.querySelectorAll("img")];
+  const saved = images.map(img => [img, img.getAttribute("src")]);
+  await Promise.all(images.map(async img => {
+    try {
+      const src = img.currentSrc || img.src;
+      if (!src || src.startsWith("data:")) return;
+      const local = letterImageUrl(src);
+      const response = await fetch(local, { credentials: "same-origin" });
+      if (!response.ok) return;
+      const blob = await response.blob();
+      const encoded = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(blob);
+      });
+      if (!encoded) return;
+      img.setAttribute("src", encoded);
+      if (img.decode) await img.decode().catch(() => undefined);
+    } catch {
+      return;
+    }
+  }));
+  return () => {
+    saved.forEach(([img, src]) => {
+      if (src == null) img.removeAttribute("src");
+      else img.setAttribute("src", src);
+    });
+  };
+}
+function letterImageUrl(src) {
+  try {
+    const url = new URL(src, window.location.href);
+    if (url.pathname === "/email-logo") return `${window.location.origin}/email-logo${url.search}`;
+  } catch {
+    return src;
+  }
+  return src;
 }
 function EmailsPanel() {
   const [advisors, setAdvisors] = useState([]);
@@ -532,7 +594,34 @@ function alignPromoTerms(offer, terms) {
 }
 function RatesAndPromo() {
   const [terms, setTerms] = useState(null);
-  return <div className="grid gap-12"><InvestmentTypesPanel onTerms={setTerms} /><PromoPanel terms={terms} /></div>;
+  return <div className="grid gap-12"><InvestmentTypesPanel onTerms={setTerms} /><PromoPanel terms={terms} /><CdarsIntroRatesPanel /></div>;
+}
+function CdarsIntroRatesPanel() {
+  const [sheet, setSheet] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    getCdarsIntroRates().then(setSheet).catch(() => setError("CDARS intro rates could not be loaded."));
+  }, []);
+  function patch(index, key, value) {
+    setSheet(current => current ? { ...current, rates: current.rates.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row) } : current);
+  }
+  async function save() {
+    if (!sheet) return;
+    setPending(true);
+    setNotice("");
+    setError("");
+    try {
+      setSheet(await saveCdarsIntroRates({ data: sheet }));
+      setNotice("CDARS intro rates saved. The introduction email uses this table.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The rates could not be saved.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return <section><h2 className="text-2xl font-semibold text-primary">CDARS intro rates</h2><p className="mt-2 max-w-2xl text-fg">Shown only on the CDARS introduction email. These are separate from the 1-, 3-, 6-, and 12-month rates used on the CDARS application.</p>{!sheet ? <p className="mt-4 text-sm text-fg">Loading…</p> : <div className="mt-4 grid gap-3">{sheet.rates.map((row, index) => <div key={`${row.months}-${index}`} className="grid gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-[140px_160px_auto] sm:items-end"><AdminField label="Months" value={String(row.months)} onChange={value => patch(index, "months", Number(value.replace(/[^\d]/g, "")) || 0)} /><AdminField label="APY" value={row.apy} onChange={value => patch(index, "apy", value)} /><button type="button" className="min-h-11 text-left text-sm font-semibold text-primary" onClick={() => setSheet(current => current ? { ...current, rates: current.rates.filter((_, rowIndex) => rowIndex !== index) } : current)}>Remove</button></div>)}<button type="button" className="text-sm font-semibold text-primary" onClick={() => setSheet(current => current ? { ...current, rates: [...current.rates, { months: 12, apy: "" }] } : current)}>Add term</button><label className="block"><span className="mb-1.5 block text-sm font-medium">Note under the table</span><textarea className={controlClass + " min-h-20"} value={sheet.note} onChange={event => setSheet(current => current ? { ...current, note: event.target.value } : current)} /></label></div>}{error ? <p className="mt-4 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-4 text-sm text-fg">{notice}</p> : null}<button type="button" disabled={pending || !sheet} className="mt-6 min-h-11 rounded-md bg-action px-5 py-2 font-semibold text-on-primary disabled:opacity-60" onClick={() => void save()}>{pending ? "Saving…" : "Save CDARS intro rates"}</button></section>;
 }
 function BrokeredOffersPanel() {
   const [offers, setOffers] = useState(null);
@@ -811,6 +900,11 @@ function SettingsPanel({
   const [smtpHint, setSmtpHint] = useState("");
   const [hasSmtpKey, setHasSmtpKey] = useState(false);
   const [smtpPending, setSmtpPending] = useState(false);
+  const [shortKey, setShortKey] = useState("");
+  const [shortHint, setShortHint] = useState("");
+  const [hasShortKey, setHasShortKey] = useState(false);
+  const [shortDomain, setShortDomain] = useState("");
+  const [shortPending, setShortPending] = useState(false);
   const [telegramToken, setTelegramToken] = useState("");
   const [telegramChat, setTelegramChat] = useState("");
   const [telegramHint, setTelegramHint] = useState("");
@@ -873,6 +967,9 @@ function SettingsPanel({
       setHasKey(setup.hasKey);
       setSmtpHint(setup.smtpKeyHint);
       setHasSmtpKey(setup.hasSmtpKey);
+      setShortHint(setup.shortKeyHint || "");
+      setHasShortKey(Boolean(setup.hasShortKey));
+      setShortDomain(setup.shortDomain || "");
       setTelegramHint(setup.telegramHint);
       setTelegramChat(setup.telegramChat);
       setHasTelegram(setup.hasTelegram);
@@ -968,7 +1065,7 @@ function SettingsPanel({
           setNotice("");
           setPending(true);
           clearDatabase().then(() => setNotice("Database cleared. Settings and the desk login were kept.")).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "The database could not be cleared.")).finally(() => setPending(false));
-        }}>{pending ? "Clearing…" : "Clear database"}</button></div></Fragment> : null}{section === "misc" ? <Fragment><p className="mt-2 text-fg">Mail delivery, the daily database backup, Perfex lead sync, and site analytics.</p><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Database backup</h2><p className="mt-2 text-sm text-fg">The zip goes to the Telegram chat{cloudEnabled ? " and to cloud storage" : ""}{backupSchedule ? " every day at 12:00 UTC on the published server" : ""}. It is one file and it is not emailed.{lastBackupAt ? ` Last backup: ${lastBackupAt.replace("T", " ").slice(0, 16)} UTC.` : " No backup has been sent yet."}</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={backupSchedule} onChange={event => {
+        }}>{pending ? "Clearing…" : "Clear database"}</button></div></Fragment> : null}{section === "misc" ? <Fragment><p className="mt-2 text-fg">Mail delivery, the daily database backup, Perfex lead sync, and site analytics.</p><details className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4" open><summary className="cursor-pointer text-lg font-semibold text-primary">Database backup</summary><p className="mt-2 text-sm text-fg">The zip goes to the Telegram chat{cloudEnabled ? " and to cloud storage" : ""}{backupSchedule ? " every day at 12:00 UTC on the published server" : ""}. It is one file and it is not emailed.{lastBackupAt ? ` Last backup: ${lastBackupAt.replace("T", " ").slice(0, 16)} UTC.` : " No backup has been sent yet."}</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={backupSchedule} onChange={event => {
             const enabled = event.target.checked;
             setBackupSchedule(enabled);
             setDeskSwitch({
@@ -1011,7 +1108,7 @@ function SettingsPanel({
               setError("The backup file could not be read.");
             };
             reader.readAsDataURL(file);
-          }} /></label>{restorePending ? <p className="mt-2 text-sm text-fg">Restoring the backup…</p> : null}</div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Cloud storage</h2><p className="mt-1 text-sm text-fg">The same daily zip is uploaded to a private backups folder. Pick the service, paste the bucket and keys, save, then test. Nothing else is installed.</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={cloudEnabled} onChange={event => {
+          }} /></label>{restorePending ? <p className="mt-2 text-sm text-fg">Restoring the backup…</p> : null}</details><details className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4" open><summary className="cursor-pointer text-lg font-semibold text-primary">Cloud storage</summary><p className="mt-1 text-sm text-fg">The same daily zip is uploaded to a private backups folder. Pick the service, paste the bucket and keys, save, then test. Nothing else is installed.</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={cloudEnabled} onChange={event => {
             const enabled = event.target.checked;
             setCloudEnabled(enabled);
             setDeskSwitch({
@@ -1076,7 +1173,7 @@ function SettingsPanel({
               setHasCloudKeys(false);
               setNotice("Cloud keys removed.");
             }).catch(() => setError("Could not remove the cloud keys.")).finally(() => setCloudPending(false));
-          }}>Remove keys</button> : null}</div></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Resend</h2><p className="mt-1 text-sm text-fg">Not used for sending. Client mail goes through SMTP2GO. Desk notices and database backups go to Telegram.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">API key</span><input type="password" autoComplete="off" className={controlClass} value={resendKey} placeholder={hasKey ? `Saved ${keyHint}` : "re_..."} onChange={event => setResendKey(event.target.value)} /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={mailPending} className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" onClick={() => {
+          }}>Remove keys</button> : null}</div></details><details className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4" open><summary className="cursor-pointer text-lg font-semibold text-primary">Resend</summary><p className="mt-1 text-sm text-fg">Not used for sending. Client mail goes through SMTP2GO. Desk notices and database backups go to Telegram.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">API key</span><input type="password" autoComplete="off" className={controlClass} value={resendKey} placeholder={hasKey ? `Saved ${keyHint}` : "re_..."} onChange={event => setResendKey(event.target.value)} /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={mailPending} className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" onClick={() => {
             setError("");
             setNotice("");
             setMailPending(true);
@@ -1109,7 +1206,7 @@ function SettingsPanel({
               setHasKey(setup.hasKey);
               setNotice("Resend API key removed.");
             }).catch(() => setError("Could not remove the Resend key.")).finally(() => setMailPending(false));
-          }}>Remove key</button> : null}</div></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">SMTP2GO</h2><p className="mt-1 text-sm text-fg">Sends advisor letters from each advisor’s verified mailbox, and transactional mail from the company address below. That address must be a verified sender in SMTP2GO. Open tracking uses the same API key.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">API key</span><input type="password" autoComplete="off" className={controlClass} value={smtpKey} placeholder={hasSmtpKey ? `Saved ${smtpHint}` : "api-..."} onChange={event => setSmtpKey(event.target.value)} /></label><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Transactional from address</span><input className={controlClass} value={mailFrom} placeholder="Account Holding <notifications@yourdomain.com>" onChange={event => setMailFrom(event.target.value)} /></label><p className="mt-2 text-sm text-fg">Used for application updates, invoices, payment receipts, desk copies, and the daily backup.</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={statusWatch} onChange={event => {
+          }}>Remove key</button> : null}</div></details><details className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4" open><summary className="cursor-pointer text-lg font-semibold text-primary">SMTP2GO</summary><p className="mt-1 text-sm text-fg">Sends advisor letters from each advisor’s verified mailbox, and transactional mail from the company address below. That address must be a verified sender in SMTP2GO. Open tracking uses the same API key.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">API key</span><input type="password" autoComplete="off" className={controlClass} value={smtpKey} placeholder={hasSmtpKey ? `Saved ${smtpHint}` : "api-..."} onChange={event => setSmtpKey(event.target.value)} /></label><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Transactional from address</span><input className={controlClass} value={mailFrom} placeholder="Account Holding <notifications@yourdomain.com>" onChange={event => setMailFrom(event.target.value)} /></label><p className="mt-2 text-sm text-fg">Used for application updates, invoices, payment receipts, desk copies, and the daily backup.</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={statusWatch} onChange={event => {
             const enabled = event.target.checked;
             setStatusWatch(enabled);
             setDeskSwitch({
@@ -1154,7 +1251,28 @@ function SettingsPanel({
               setHasSmtpKey(setup.hasSmtpKey);
               setNotice("SMTP2GO API key removed.");
             }).catch(() => setError("Could not remove the SMTP2GO key.")).finally(() => setSmtpPending(false));
-          }}>Remove key</button> : null}</div></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Telegram</h2><p className="mt-1 text-sm text-fg">Desk notices go here instead of email, including a message when an advisor mailbox receives a new email. Database backups are sent here and are not emailed. Create a bot with BotFather, then send the bot a message in the chat that should receive them. The chat id is the number Telegram shows for that chat. Files from an application, a receipt, or a backup are sent with the message.</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={telegramEnabled} onChange={event => {
+          }}>Remove key</button> : null}</div></details><details className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4" open><summary className="cursor-pointer text-lg font-semibold text-primary">Email links</summary><p className="mt-1 text-sm text-fg">Application, invoice, portal, and call links in sent mail are shortened with Short.io on your own domain. A branded link is safer for delivery than bit.ly or tinyurl. Add the domain in Short.io first, then paste the secret key and that domain here. Logos and images stay as they are. If this is left blank, the full link is sent.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Short.io secret key</span><input type="password" autoComplete="off" className={controlClass} value={shortKey} placeholder={hasShortKey ? `Saved ${shortHint}` : "Secret key"} onChange={event => setShortKey(event.target.value)} /></label><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Branded domain</span><input className={controlClass} value={shortDomain} placeholder="links.yourbank.com" onChange={event => setShortDomain(event.target.value)} /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={shortPending} className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" onClick={() => {
+            setError("");
+            setNotice("");
+            setShortPending(true);
+            saveShortLinkSetup({ data: { apiKey: shortKey, domain: shortDomain, clearKey: false } }).then(setup => {
+              setShortKey("");
+              setShortHint(setup.shortKeyHint || "");
+              setHasShortKey(Boolean(setup.hasShortKey));
+              setShortDomain(setup.shortDomain || "");
+              setNotice(setup.hasShortKey && setup.shortDomain ? "Short.io saved. New emails will use the branded links." : "Short link settings saved.");
+            }).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "Could not save Short.io.")).finally(() => setShortPending(false));
+          }}>{shortPending ? "Saving…" : "Save email links"}</button>{hasShortKey ? <button type="button" disabled={shortPending} className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" onClick={() => {
+            setError("");
+            setNotice("");
+            setShortPending(true);
+            saveShortLinkSetup({ data: { apiKey: "", domain: shortDomain, clearKey: true } }).then(setup => {
+              setShortKey("");
+              setShortHint(setup.shortKeyHint || "");
+              setHasShortKey(Boolean(setup.hasShortKey));
+              setNotice("Short.io key removed. Emails will use the full links.");
+            }).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "Could not remove the Short.io key.")).finally(() => setShortPending(false));
+          }}>Remove key</button> : null}</div></details><details className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4" open><summary className="cursor-pointer text-lg font-semibold text-primary">Telegram</summary><p className="mt-1 text-sm text-fg">Desk notices go here instead of email, including a message when an advisor mailbox receives a new email. Database backups are sent here and are not emailed. Create a bot with BotFather, then send the bot a message in the chat that should receive them. The chat id is the number Telegram shows for that chat. Files from an application, a receipt, or a backup are sent with the message.</p><label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={telegramEnabled} onChange={event => {
             const enabled = event.target.checked;
             setTelegramEnabled(enabled);
             setDeskSwitch({
@@ -1217,7 +1335,7 @@ function SettingsPanel({
               setHasTelegram(setup.hasTelegram);
               setNotice("Telegram bot token removed.");
             }).catch(() => setError("Could not remove the Telegram token.")).finally(() => setTelegramPending(false));
-          }}>Remove token</button> : null}</div></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><h2 className="text-lg font-semibold text-primary">Perfex API</h2><p className="mt-1 text-sm text-fg">Used by Sync from Perfex on the Leads tab. In Perfex, open Setup → Settings → API and create a token that can read leads.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Site address</span><input className={controlClass} value={perfexUrl} placeholder="https://crm.example.com" onChange={event => setPerfexUrl(event.target.value)} /></label><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">API token</span><input type="password" autoComplete="off" className={controlClass} value={perfexToken} placeholder={hasPerfexToken ? `Saved ${perfexHint}` : "Paste the Perfex API token"} onChange={event => setPerfexToken(event.target.value)} /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={perfexPending} className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" onClick={() => {
+          }}>Remove token</button> : null}</div></details><details className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4" open><summary className="cursor-pointer text-lg font-semibold text-primary">Perfex API</summary><p className="mt-1 text-sm text-fg">Used by Sync from Perfex on the Leads tab. In Perfex, open Setup → Settings → API and create a token that can read leads.</p><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Site address</span><input className={controlClass} value={perfexUrl} placeholder="https://crm.example.com" onChange={event => setPerfexUrl(event.target.value)} /></label><label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">API token</span><input type="password" autoComplete="off" className={controlClass} value={perfexToken} placeholder={hasPerfexToken ? `Saved ${perfexHint}` : "Paste the Perfex API token"} onChange={event => setPerfexToken(event.target.value)} /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={perfexPending} className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" onClick={() => {
             setError("");
             setNotice("");
             setPerfexPending(true);
@@ -1251,7 +1369,7 @@ function SettingsPanel({
               setHasPerfexToken(setup.hasToken);
               setNotice("Perfex API token removed.");
             }).catch(() => setError("Could not remove the Perfex API token.")).finally(() => setPerfexPending(false));
-          }}>Remove token</button> : null}</div></div><label className="mt-6 block max-w-xl"><span className="mb-1.5 block text-sm font-medium">Cloudflare code</span><textarea className={controlClass + " min-h-28 font-mono text-sm"} value={cloudflareCode} placeholder="Paste the Cloudflare Web Analytics snippet or token" onChange={event => setCloudflareCode(event.target.value)} /></label></Fragment> : null}{section === "appearance" ? <Fragment><p className="mt-2 max-w-2xl text-fg">These colors are used for buttons, the words on buttons, headings, text, labels, borders, and the page behind the background picture.</p><div className="mt-6 grid max-w-3xl gap-4 sm:grid-cols-2"><ColorSetting label="Button" value={colorAction} onChange={setColorAction} /><ColorSetting label="Button text" value={colorActionText} onChange={setColorActionText} /><ColorSetting label="Headings" value={colorHeading} onChange={setColorHeading} /><ColorSetting label="Text" value={colorText} onChange={setColorText} /><ColorSetting label="Labels" value={colorLabel} onChange={setColorLabel} /><ColorSetting label="Borders" value={colorBorder} onChange={setColorBorder} /><ColorSetting label="Page background" value={colorBackground} onChange={setColorBackground} /></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><p className="text-sm font-semibold text-primary">Background picture</p><div className="mt-3 flex flex-wrap gap-2">{[["pattern", "Built-in pattern"], ["none", "No background"], ["image", "Custom picture"]].map(([id, label]) => {
+          }}>Remove token</button> : null}</div></details><label className="mt-6 block max-w-xl"><span className="mb-1.5 block text-sm font-medium">Cloudflare code</span><textarea className={controlClass + " min-h-28 font-mono text-sm"} value={cloudflareCode} placeholder="Paste the Cloudflare Web Analytics snippet or token" onChange={event => setCloudflareCode(event.target.value)} /></label></Fragment> : null}{section === "appearance" ? <Fragment><p className="mt-2 max-w-2xl text-fg">These colors are used for buttons, the words on buttons, headings, text, labels, borders, and the page behind the background picture.</p><div className="mt-6 grid max-w-3xl gap-4 sm:grid-cols-2"><ColorSetting label="Button" value={colorAction} onChange={setColorAction} /><ColorSetting label="Button text" value={colorActionText} onChange={setColorActionText} /><ColorSetting label="Headings" value={colorHeading} onChange={setColorHeading} /><ColorSetting label="Text" value={colorText} onChange={setColorText} /><ColorSetting label="Labels" value={colorLabel} onChange={setColorLabel} /><ColorSetting label="Borders" value={colorBorder} onChange={setColorBorder} /><ColorSetting label="Page background" value={colorBackground} onChange={setColorBackground} /></div><div className="mt-6 max-w-xl rounded-lg border border-border bg-surface p-4"><p className="text-sm font-semibold text-primary">Background picture</p><div className="mt-3 flex flex-wrap gap-2">{[["pattern", "Built-in pattern"], ["none", "No background"], ["image", "Custom picture"]].map(([id, label]) => {
             const mode = pageBackground === "none" ? "none" : pageBackground?.startsWith("data:image/") || wantImage ? "image" : "pattern";
             return <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (mode === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => {
               if (id === "none") {
@@ -1381,6 +1499,7 @@ function InvoicesDesk() {
   const [view, setView] = useState("open");
   const [rows, setRows] = useState(null);
   const [sent, setSent] = useState(null);
+  const [presets, setPresets] = useState([]);
   const [openId, setOpenId] = useState("");
   const [error, setError] = useState("");
   function load() {
@@ -1389,9 +1508,13 @@ function InvoicesDesk() {
   function loadSent() {
     return listInvoiceMail().then(next => setSent(next)).catch(() => setError("Sent invoice emails could not be loaded."));
   }
+  function loadPresets() {
+    return listInvoicePresets().then(setPresets).catch(() => setPresets([]));
+  }
   useEffect(() => {
     load();
     loadSent();
+    loadPresets();
   }, []);
   async function removeInvoice(id) {
     if (!window.confirm("Remove this invoice and its investment? No email will be sent.")) return;
@@ -1407,7 +1530,78 @@ function InvoicesDesk() {
       setError(caught instanceof Error ? caught.message : "The invoice could not be removed.");
     }
   }
-  return <section><div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-3xl font-semibold">Invoices</h1><p className="mt-2 max-w-2xl text-fg">Approve an invoice to generate it and send the transactional email. Preview the advisor letter before it is sent from the advisor mailbox.</p></div><div className="flex gap-2"><button type="button" className={"min-h-11 rounded-md border px-4 py-2 text-sm font-semibold " + (view === "open" ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setView("open")}>To send</button><button type="button" className={"min-h-11 rounded-md border px-4 py-2 text-sm font-semibold " + (view === "sent" ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => { setView("sent"); void loadSent(); }}>Sent{sent ? ` (${sent.length})` : ""}</button></div></div>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{view === "sent" ? !sent ? <p className="mt-4 text-sm text-fg">Loading…</p> : sent.length === 0 ? <p className="mt-4 text-sm text-fg">No invoice emails have been sent yet.</p> : <ul className="mt-4 grid gap-3">{sent.map(item => <li key={item.id} className="rounded-lg border border-border bg-surface p-4"><button type="button" className="flex w-full flex-wrap items-baseline justify-between gap-2 text-left" onClick={() => setOpenId(current => current === item.id ? "" : item.id)}><span><span className="block font-semibold text-primary">{item.subject || "Invoice email"}</span><span className="text-sm text-fg">{item.recipient} · {item.createdAt} UTC</span></span><span className="text-xs font-semibold tracking-wide text-primary uppercase">{item.step === "invoice_advisor" ? "Advisor letter" : "Transactional"} · {item.delivery === "sent" ? item.mailStatus || "Sent" : item.delivery || "Logged"}</span></button>{openId === item.id && item.html ? <iframe title={item.subject || "Sent letter"} sandbox="allow-same-origin" className="mt-4 h-[720px] w-full rounded-md border border-border bg-[#f2f5f8]" srcDoc={item.html} /> : null}</li>)}</ul> : !rows ? <p className="mt-4 text-sm text-fg">Loading…</p> : rows.length === 0 ? <p className="mt-4 text-sm text-fg">No certificates are waiting for an invoice.</p> : <ul className="mt-4 grid gap-4">{rows.map(row => <InvoiceCard key={row.id} row={row} onApproved={() => { void load(); void loadSent(); }} onRemove={() => void removeInvoice(row.id)} />)}</ul>}</section>;
+  return <section><div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-3xl font-semibold">Invoices</h1><p className="mt-2 max-w-2xl text-fg">Approve an invoice to generate it and send the transactional email. Preview the advisor letter before it is sent from the advisor mailbox.</p></div><div className="flex gap-2"><button type="button" className={"min-h-11 rounded-md border px-4 py-2 text-sm font-semibold " + (view === "open" ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setView("open")}>To send</button><button type="button" className={"min-h-11 rounded-md border px-4 py-2 text-sm font-semibold " + (view === "sent" ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => { setView("sent"); void loadSent(); }}>Sent{sent ? ` (${sent.length})` : ""}</button></div></div>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{view === "sent" ? !sent ? <p className="mt-4 text-sm text-fg">Loading…</p> : sent.length === 0 ? <p className="mt-4 text-sm text-fg">No invoice emails have been sent yet.</p> : <ul className="mt-4 grid gap-3">{sent.map(item => <li key={item.id} className="rounded-lg border border-border bg-surface p-4"><button type="button" className="flex w-full flex-wrap items-baseline justify-between gap-2 text-left" onClick={() => setOpenId(current => current === item.id ? "" : item.id)}><span><span className="block font-semibold text-primary">{item.subject || "Invoice email"}</span><span className="text-sm text-fg">{item.recipient} · {item.createdAt} UTC</span></span><span className="text-xs font-semibold tracking-wide text-primary uppercase">{item.step === "invoice_advisor" ? "Advisor letter" : "Transactional"} · {item.delivery === "sent" ? item.mailStatus || "Sent" : item.delivery || "Logged"}</span></button>{openId === item.id && item.html ? <iframe title={item.subject || "Sent letter"} sandbox="allow-same-origin" className="mt-4 h-[720px] w-full rounded-md border border-border bg-[#f2f5f8]" srcDoc={item.html} /> : null}</li>)}</ul> : !rows ? <p className="mt-4 text-sm text-fg">Loading…</p> : rows.length === 0 ? <p className="mt-4 text-sm text-fg">No certificates are waiting for an invoice.</p> : <ul className="mt-4 grid gap-4">{rows.map(row => <InvoiceCard key={row.id} row={row} presets={presets} onApproved={() => { void load(); void loadSent(); }} onRemove={() => void removeInvoice(row.id)} onPresetSaved={setPresets} />)}</ul>}</section>;
+}
+function InvoicePresetsSettings() {
+  const [presets, setPresets] = useState([]);
+  useEffect(() => {
+    listInvoicePresets().then(setPresets).catch(() => setPresets([]));
+  }, []);
+  return <section>
+    <h1 className="text-3xl font-semibold">Invoice accounts</h1>
+    <p className="mt-2 max-w-2xl text-fg">Bank accounts used on payment invoices. On an invoice, choose one of these to fill the bank and account fields.</p>
+    <InvoiceAccountPresets presets={presets} onChange={setPresets} />
+  </section>;
+}
+function blankPreset() {
+  return { id: "", name: "", brand: "", bankName: "", accountName: "", beneficiaryAddress: "", accountNumber: "", routingNumber: "" };
+}
+function InvoiceAccountPresets({ presets, onChange }) {
+  const [draft, setDraft] = useState(null);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  function edit(preset) {
+    setError("");
+    setDraft({ ...preset });
+  }
+  async function save(event) {
+    event.preventDefault();
+    setError("");
+    setPending(true);
+    try {
+      const next = await saveInvoicePreset({ data: draft });
+      onChange(next);
+      setDraft(null);
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "The preset could not be saved.");
+    } finally {
+      setPending(false);
+    }
+  }
+  async function remove(id) {
+    setError("");
+    setPending(true);
+    try {
+      const next = await deleteInvoicePreset({ data: { id } });
+      onChange(next);
+      if (draft?.id === id) setDraft(null);
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "The preset could not be removed.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return <div className="mt-4 rounded-lg border border-border bg-surface p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="text-lg font-semibold text-primary">Saved accounts</h2>
+      </div>
+      <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => edit(blankPreset())}>{draft ? "New preset" : "Add account"}</button>
+    </div>
+    {presets.length ? <ul className="mt-3 grid gap-2">{presets.map(preset => <li key={preset.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
+      <span><span className="block font-semibold text-primary">{preset.name}</span><span className="text-sm text-fg">{preset.bankName} · {preset.accountNumber}</span></span>
+      <span className="flex gap-2"><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => edit(preset)}>Edit</button><button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-danger" disabled={pending} onClick={() => void remove(preset.id)}>Delete</button></span>
+    </li>)}</ul> : <p className="mt-3 text-sm text-fg">No saved accounts yet.</p>}
+    {draft ? <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={event => void save(event)}>
+      <label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Preset name</span><input className={`${controlClass} mt-1`} value={draft.name} placeholder="American Express" onChange={event => setDraft(current => ({ ...current, name: event.target.value }))} /></label>
+      {BILLING_FIELDS.filter(field => ["brand", "bankName", "accountName", "beneficiaryAddress", "accountNumber", "routingNumber"].includes(field.key)).map(field => <label key={field.key} className={field.wide ? "block text-sm sm:col-span-2" : "block text-sm"}><span className="font-semibold text-primary">{field.label}</span><input className={`${controlClass} mt-1`} value={draft[field.key]} onChange={event => setDraft(current => ({ ...current, [field.key]: event.target.value }))} /></label>)}
+      {error ? <p className="text-sm text-danger sm:col-span-2">{error}</p> : null}
+      <div className="flex gap-2 sm:col-span-2">
+        <button type="submit" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending}>{pending ? "Saving…" : draft.id ? "Update preset" : "Save preset"}</button>
+        <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => setDraft(null)}>Cancel</button>
+      </div>
+    </form> : error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
+  </div>;
 }
 var BILLING_FIELDS = [{
   key: "brand",
@@ -1450,8 +1644,10 @@ var BILLING_FIELDS = [{
 }];
 function InvoiceCard({
   row,
+  presets,
   onApproved,
-  onRemove
+  onRemove,
+  onPresetSaved
 }) {
   const [billing, setBilling] = useState(row.billing);
   const [letter, setLetter] = useState(null);
@@ -1459,6 +1655,7 @@ function InvoiceCard({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [skipEmail, setSkipEmail] = useState(false);
+  const [presetName, setPresetName] = useState("");
   function setField(key, value) {
     setBilling(current => ({
       ...current,
@@ -1577,7 +1774,7 @@ function InvoiceCard({
       setPending("");
     }
   }
-  return <li className="rounded-lg border border-border bg-surface p-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="font-semibold text-primary">{row.signerName || row.email}</p><p className="text-sm text-fg">{row.termLabel || "Certificate"} · {row.amount}</p></div><p className="text-sm text-fg">{row.email}</p><p className="text-sm text-fg">{generated ? "Invoice generated" : "Waiting for approval"}</p><div className="mt-4 grid gap-3 sm:grid-cols-2">{BILLING_FIELDS.map(field => <label key={field.key} className={field.wide ? "block sm:col-span-2" : "block"}><span className="mb-1.5 block text-sm font-medium">{field.label}</span>{field.key === "contactAddress" ? <textarea className={controlClass} rows={2} value={billing[field.key]} onChange={event => setField(field.key, event.target.value)} /> : <input className={controlClass} value={billing[field.key]} onChange={event => setField(field.key, event.target.value)} />}</label>)}</div>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<div className="mt-4 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void save()}>{pending === "save" ? "Saving…" : "Save billing"}</button>{!generated && row.origin !== "desk" ? <label className="flex items-center gap-2 text-sm text-fg"><input type="checkbox" checked={skipEmail} onChange={event => setSkipEmail(event.target.checked)} />Do not send transactional email</label> : null}<button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void approve()}>{pending === "approve" ? "Saving…" : generated ? "Update invoice" : "Approve invoice"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void download()}>{pending === "pdf" ? "Creating…" : "Preview PDF"}</button>{generated ? <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void emailAdvisor()}>{pending === "preview" ? "Preparing…" : "Preview advisor email"}</button> : null}<button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-danger disabled:opacity-60" disabled={pending !== ""} onClick={onRemove}>Remove</button></div>{letter ? <div className="mt-4"><LetterPreview html={letter.html} title={letter.subject} height="h-[720px]" meta={<div><p className="mt-3"><span className="inline-block w-16 text-[#8c8c8c]">From</span>{letter.fromName}{letter.fromEmail ? ` <${letter.fromEmail}>` : ""}</p><p className="mt-1"><span className="inline-block w-16 text-[#8c8c8c]">To</span>{letter.to}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-16 font-normal text-[#8c8c8c]">Subject</span>{letter.subject}</p></div>} /><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void sendAdvisorLetter()}>{pending === "advisor" ? "Sending…" : "Send"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => setLetter(null)}>Close</button></div></div> : null}{row.paymentFileName ? <PaymentReview id={row.id} name={row.paymentFileName} canReview={generated} onChanged={onApproved} /> : generated ? <EmailPaymentApproval id={row.id} onChanged={onApproved} /> : null}</li>;
+  return <li className="rounded-lg border border-border bg-surface p-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="font-semibold text-primary">{row.signerName || row.email}</p><p className="text-sm text-fg">{row.termLabel || "Certificate"} · {row.amount}</p></div><p className="text-sm text-fg">{row.email}</p><p className="text-sm text-fg">{generated ? "Invoice generated" : "Waiting for approval"}</p><label className="mt-4 block max-w-xl text-sm"><span className="font-semibold text-primary">Account preset</span><select className={`${controlClass} mt-1`} value="" onChange={event => { const preset = presets.find(item => item.id === event.target.value); if (preset) setBilling(current => applyInvoicePreset(current, preset)); }}><option value="">Choose an account</option>{presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name} · {preset.bankName} · {preset.accountNumber}</option>)}</select></label><div className="mt-4 grid gap-3 sm:grid-cols-2">{BILLING_FIELDS.map(field => <label key={field.key} className={field.wide ? "block sm:col-span-2" : "block"}><span className="mb-1.5 block text-sm font-medium">{field.label}</span>{field.key === "contactAddress" ? <textarea className={controlClass} rows={2} value={billing[field.key]} onChange={event => setField(field.key, event.target.value)} /> : <input className={controlClass} value={billing[field.key]} onChange={event => setField(field.key, event.target.value)} />}</label>)}</div><div className="mt-3 flex flex-wrap items-end gap-2"><label className="block min-w-56 text-sm"><span className="font-semibold text-primary">Save these details as a preset</span><input className={`${controlClass} mt-1`} value={presetName} placeholder="Preset name" onChange={event => setPresetName(event.target.value)} /></label><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== "" || !presetName.trim()} onClick={() => { setError(""); setPending("preset"); saveInvoicePreset({ data: { name: presetName, ...billing } }).then(next => { onPresetSaved(next); setPresetName(""); setNotice(`Saved the ${presetName.trim()} account.`); }).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "The preset could not be saved.")).finally(() => setPending("")); }}>Save preset</button></div>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<div className="mt-4 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void save()}>{pending === "save" ? "Saving…" : "Save billing"}</button>{!generated && row.origin !== "desk" ? <label className="flex items-center gap-2 text-sm text-fg"><input type="checkbox" checked={skipEmail} onChange={event => setSkipEmail(event.target.checked)} />Do not send transactional email</label> : null}<button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void approve()}>{pending === "approve" ? "Saving…" : generated ? "Update invoice" : "Approve invoice"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void download()}>{pending === "pdf" ? "Creating…" : "Preview PDF"}</button>{generated ? <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void emailAdvisor()}>{pending === "preview" ? "Preparing…" : "Preview advisor email"}</button> : null}<button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-danger disabled:opacity-60" disabled={pending !== ""} onClick={onRemove}>Remove</button></div>{letter ? <div className="mt-4"><LetterPreview html={letter.html} title={letter.subject} height="h-[720px]" meta={<div><p className="mt-3"><span className="inline-block w-16 text-[#8c8c8c]">From</span>{letter.fromName}{letter.fromEmail ? ` <${letter.fromEmail}>` : ""}</p><p className="mt-1"><span className="inline-block w-16 text-[#8c8c8c]">To</span>{letter.to}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-16 font-normal text-[#8c8c8c]">Subject</span>{letter.subject}</p></div>} /><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending !== ""} onClick={() => void sendAdvisorLetter()}>{pending === "advisor" ? "Sending…" : "Send"}</button><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" onClick={() => setLetter(null)}>Close</button></div></div> : null}{row.paymentFileName ? <PaymentReview id={row.id} name={row.paymentFileName} canReview={generated} onChanged={onApproved} /> : generated ? <EmailPaymentApproval id={row.id} onChanged={onApproved} /> : null}</li>;
 }
 function ActiveCdsDesk() {
   const [rows, setRows] = useState(null);
@@ -1858,17 +2055,17 @@ function CreateClientInvestment({ advisors, onCreated }) {
   const [pending, setPending] = useState(false);
   useEffect(() => {
     Promise.all([listApplications(), getCdTerms(), getPromo()]).then(([applications, nextTerms, promo]) => {
-      const approved = [];
+      const choices = [];
       const seen = new Set();
       for (const row of applications) {
-        if (row.status !== "approved") continue;
+        if (row.status !== "approved" && row.status !== "pending" && row.status !== "hold") continue;
         const address = (row.email || "").trim().toLowerCase();
         if (!address || seen.has(address)) continue;
         seen.add(address);
-        approved.push(row);
+        choices.push(row);
       }
-      approved.sort((a, b) => (a.applicantName || "").localeCompare(b.applicantName || ""));
-      setClients(approved);
+      choices.sort((a, b) => (a.applicantName || "").localeCompare(b.applicantName || ""));
+      setClients(choices);
       setTerms(nextTerms);
       setOffer(promo);
     }).catch(() => setError("Clients and terms could not be loaded."));
@@ -1903,7 +2100,7 @@ function CreateClientInvestment({ advisors, onCreated }) {
     }
     setPending(false);
   }
-  return <form className="mt-4 rounded-lg border border-border bg-surface p-4" onSubmit={event => { event.preventDefault(); void create(); }}><h2 className="text-lg font-semibold text-primary">Create an investment</h2><p className="mt-1 text-sm text-fg">Opens a certificate and marks it ready for an invoice. A signature on the application is used when one exists, and is not required. The client is emailed from the advisor, not the transactional mailbox.</p><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Client</span><select className={`${controlClass} mt-1`} value={email} onChange={event => setEmail(event.target.value)}><option value="">Choose a client</option>{clients.map(client => <option key={client.id} value={client.email}>{client.applicantName} · {client.email}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Term</span><select className={`${controlClass} mt-1`} value={termId} onChange={event => setTermId(event.target.value)}><option value="">Choose a term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.months}-month · {term.apy}{promoSet.has(term.months) ? " · promotional" : ""}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Amount</span><input className={`${controlClass} mt-1`} inputMode="decimal" placeholder="100,000" value={amount} onChange={event => setAmount(event.target.value)} />{selected && promoSet.has(selected.months) ? <span className="mt-1 block text-xs text-fg">Promotional certificates start at $100,000. Enter 100000 or 100,000.</span> : <span className="mt-1 block text-xs text-fg">Enter 100000 or 100,000. A comma must separate thousands.</span>}</label><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => setAdvisorId(event.target.value)}><option value="">Unassigned</option>{advisors.map(advisor => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}</select></label></div><label className="mt-3 flex items-start gap-2 text-sm text-fg"><input type="checkbox" className="mt-1" checked={skipEmail} onChange={event => setSkipEmail(event.target.checked)} /><span>Do not send the advisor email</span></label>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}<button type="submit" className="mt-3 min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending}>{pending ? "Creating…" : "Create investment"}</button></form>;
+  return <form className="mt-4 rounded-lg border border-border bg-surface p-4" onSubmit={event => { event.preventDefault(); void create(); }}><h2 className="text-lg font-semibold text-primary">Create an investment</h2><p className="mt-1 text-sm text-fg">Opens a certificate and marks it ready for an invoice. A submitted application can be invoiced before it is approved. A signature on the application is used when one exists, and is not required. The client is emailed from the advisor, not the transactional mailbox.</p><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Client</span><select className={`${controlClass} mt-1`} value={email} onChange={event => setEmail(event.target.value)}><option value="">Choose a client</option>{clients.map(client => <option key={client.id} value={client.email}>{client.applicantName} · {client.email}{client.status === "approved" ? "" : " · Submitted"}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Term</span><select className={`${controlClass} mt-1`} value={termId} onChange={event => setTermId(event.target.value)}><option value="">Choose a term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.months}-month · {term.apy}{promoSet.has(term.months) ? " · promotional" : ""}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Amount</span><input className={`${controlClass} mt-1`} inputMode="decimal" placeholder="100,000" value={amount} onChange={event => setAmount(event.target.value)} />{selected && promoSet.has(selected.months) ? <span className="mt-1 block text-xs text-fg">Promotional certificates start at $100,000. Enter 100000 or 100,000.</span> : <span className="mt-1 block text-xs text-fg">Enter 100000 or 100,000. A comma must separate thousands.</span>}</label><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => setAdvisorId(event.target.value)}><option value="">Unassigned</option>{advisors.map(advisor => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}</select></label></div><label className="mt-3 flex items-start gap-2 text-sm text-fg"><input type="checkbox" className="mt-1" checked={skipEmail} onChange={event => setSkipEmail(event.target.checked)} /><span>Do not send the advisor email</span></label>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}<button type="submit" className="mt-3 min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending}>{pending ? "Creating…" : "Create investment"}</button></form>;
 }
 function FundingDesk() {
   const [rows, setRows] = useState(null);
@@ -1988,7 +2185,7 @@ function FundingRow({
     setAmount(row.amount);
     setOpenedOn(row.createdAt);
   }, [row]);
-  return <li className="rounded-md border border-border bg-surface p-4"><p className="font-semibold text-primary">{row.email} · {row.termLabel || row.name}</p><p className="mt-1 text-sm text-fg">{row.amount} · {row.createdAt}{row.origin === "desk" ? " · Opened from the desk" : ""}{!row.signed ? " · Terms not signed" : row.status === "pending" ? " · Pending call/email" : " · Terms signed"}{row.contactBy === "email" ? " · Do not call. Use email." : ""}</p>{row.contactBy === "email" ? <p className="mt-1 text-sm font-semibold text-primary">Do not call. Use email.</p> : <p className="mt-1 text-sm text-fg">Call {row.contactPhone || "the number on the application"}</p>}<div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => setAdvisorId(event.target.value)}><option value="">Unassigned</option>{advisors.map(advisor => <option key={advisor.id} value={advisor.id}>{advisor.name}{advisor.phone ? ` · ${advisor.phone}` : ""}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Status</span><select className={`${controlClass} mt-1`} value={status} onChange={event => setStatus(event.target.value)}>{row.status === "instructions_sent" ? <option value="instructions_sent">Invoice created</option> : null}{row.status === "pending" || row.status === "approved_phone" ? <option value="pending">Pending call/email</option> : null}{row.status === "pending" || row.status === "approved_phone" ? <option value="approved_phone">Approved by phone</option> : null}<option value="cancelled">Cancelled</option></select></label></div><div className="mt-3 grid gap-3 sm:grid-cols-2"><AdminField label="Amount" value={amount} onChange={setAmount} /><label className="block"><span className="mb-1.5 block text-sm font-medium">Date</span><input className={controlClass} type="date" value={openedOn} onChange={event => setOpenedOn(event.target.value)} /></label><AdminField label="Deposit code" value={depositCode} onChange={setDepositCode} /><AdminField label="Deposit number" value={depositNumber} onChange={setDepositNumber} /><AdminField label="Account number" value={accountNumber} onChange={setAccountNumber} /><AdminField label="Reference number" value={referenceNumber} onChange={setReferenceNumber} /></div><p className="mt-2 text-xs text-fg">Deposit code is CD- plus 4 letters and 4 digits. Deposit number is DN, the date, and 4 letters. Account number is 12 digits. Reference is W plus 4 letters and 3 digits.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary" onClick={() => onSave(row, status, advisorId, {
+  return <li className="rounded-md border border-border bg-surface p-4"><p className="font-semibold text-primary">{row.signerName || row.email}</p><p className="text-sm text-fg">{row.signerName ? row.email : ""}{row.signerName ? " · " : ""}{row.termLabel || row.name}</p><p className="mt-1 text-sm text-fg">{row.amount} · {row.createdAt}{row.origin === "desk" ? " · Opened from the desk" : ""}{!row.signed ? " · Terms not signed" : row.status === "pending" ? " · Pending call/email" : " · Terms signed"}{row.contactBy === "email" ? " · Do not call. Use email." : ""}</p>{row.contactBy === "email" ? <p className="mt-1 text-sm font-semibold text-primary">Do not call. Use email.</p> : <p className="mt-1 text-sm text-fg">Call {row.contactPhone || "the number on the application"}</p>}<div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => setAdvisorId(event.target.value)}><option value="">Unassigned</option>{advisors.map(advisor => <option key={advisor.id} value={advisor.id}>{advisor.name}{advisor.phone ? ` · ${advisor.phone}` : ""}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Status</span><select className={`${controlClass} mt-1`} value={status} onChange={event => setStatus(event.target.value)}>{row.status === "instructions_sent" ? <option value="instructions_sent">Invoice created</option> : null}{row.status === "pending" || row.status === "approved_phone" ? <option value="pending">Pending call/email</option> : null}{row.status === "pending" || row.status === "approved_phone" ? <option value="approved_phone">Approved by phone</option> : null}<option value="cancelled">Cancelled</option></select></label></div><div className="mt-3 grid gap-3 sm:grid-cols-2"><AdminField label="Amount" value={amount} onChange={setAmount} /><label className="block"><span className="mb-1.5 block text-sm font-medium">Date</span><input className={controlClass} type="date" value={openedOn} onChange={event => setOpenedOn(event.target.value)} /></label><AdminField label="Deposit code" value={depositCode} onChange={setDepositCode} /><AdminField label="Deposit number" value={depositNumber} onChange={setDepositNumber} /><AdminField label="Account number" value={accountNumber} onChange={setAccountNumber} /><AdminField label="Reference number" value={referenceNumber} onChange={setReferenceNumber} /></div><p className="mt-2 text-xs text-fg">Deposit code is CD- plus 4 letters and 4 digits. Deposit number is DN, the date, and 4 letters. Account number is 12 digits. Reference is W plus 4 letters and 3 digits.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary" onClick={() => onSave(row, status, advisorId, {
         depositCode,
         depositNumber,
         accountNumber,
@@ -2224,6 +2421,7 @@ function LeadsPanel({
     { months: 6, apy: "" },
     { months: 12, apy: "" }
   ]);
+  const [cdarsIntro, setCdarsIntro] = useState({ note: "", rates: [] });
   const [brokeredOffers, setBrokeredOffers] = useState([]);
   const [appCopy, setAppCopy] = useState(null);
   const [extCopy, setExtCopy] = useState(null);
@@ -2263,6 +2461,9 @@ function LeadsPanel({
   useEffect(() => {
     void getCdarsRates().then(rates => {
       if (rates?.length) setCdarsRates(rates);
+    }).catch(() => undefined);
+    void getCdarsIntroRates().then(sheet => {
+      if (sheet) setCdarsIntro(sheet);
     }).catch(() => undefined);
     void getBrokeredOffers().then(offers => {
       if (offers?.length) setBrokeredOffers(offers);
@@ -2500,7 +2701,8 @@ function LeadsPanel({
   const cdarsIntroMail = cdarsIntroLetter({
     leadName: activeName.trim() || "there",
     company: brand.companyName,
-    terms: cdarsRates,
+    terms: cdarsIntro.rates,
+    rateNote: cdarsIntro.note,
     advisor,
     logo: brand.emailLogo,
     portalUrl: brand.publicDomain,
@@ -2557,8 +2759,7 @@ function LeadsPanel({
                 advisorId,
                 name: lead.name,
                 email: lead.email,
-                cc,
-                rates: cdarsRates
+                cc
               }
             });else if (kind === "cdars") await sendLeadCdars({
               data: {
@@ -3081,6 +3282,7 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
   const [terms, setTerms] = useState([]);
   const [offer, setOffer] = useState(null);
   const [cdarsRates, setCdarsRates] = useState([]);
+  const [cdarsIntro, setCdarsIntro] = useState({ note: "", rates: [] });
   const [brokeredOffers, setBrokeredOffers] = useState([]);
   const [emailStyles, setEmailStyles] = useState({ advisor: "classic", colors: { ...DEFAULT_EMAIL_COLORS } });
   const [origin, setOrigin] = useState("");
@@ -3106,10 +3308,11 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
   useEffect(() => {
     setOrigin(window.location.origin);
     getEmailStyles().then(setEmailStyles).catch(() => undefined);
-    Promise.all([getCdTerms(), getPromo(), getCdarsRates(), getBrokeredOffers()]).then(([nextTerms, promo, rates, banks]) => {
+    Promise.all([getCdTerms(), getPromo(), getCdarsRates(), getCdarsIntroRates(), getBrokeredOffers()]).then(([nextTerms, promo, rates, intro, banks]) => {
       setTerms(nextTerms);
       setOffer(promo);
       if (rates?.length) setCdarsRates(rates);
+      if (intro) setCdarsIntro(intro);
       if (banks?.length) setBrokeredOffers(banks);
     }).catch(() => setError("This email could not be prepared."));
   }, []);
@@ -3130,12 +3333,12 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
     if (kind === "followup") return followupLetter({ ...common, link: previewLink || "#", promoCode: "" });
     if (kind === "reminder") return promoReminderLetter({ ...common, link: previewLink || "#", promoCode, trustCopy: emailStyles.trust });
     if (kind === "cdars") return cdarsLetter({ ...common, terms: cdarsRates, link: previewLink || "#" });
-    if (kind === "cdars-intro") return cdarsIntroLetter({ ...common, terms: cdarsRates });
+    if (kind === "cdars-intro") return cdarsIntroLetter({ ...common, terms: cdarsIntro.rates, rateNote: cdarsIntro.note });
     if (kind === "wealth") return wealthIntroLetter({ leadName: name, company: brand.companyName, advisor, logo: brand.emailLogo, portalUrl: brand.publicDomain, companyPhone: brand.companyPhone, link: previewOrigin ? `${previewOrigin}/onboarding?invite=preview` : "", callLink: previewOrigin ? `${previewOrigin}/call?token=preview` : "https://preview.local/call?token=preview", offers: brokeredOffers, terms, promo: offer });
     const copy = defaultApplicationCopy({ leadName: name, company: brand.companyName, months: 0, advisorName: advisor?.name, variant: "promo" });
     if (lead.process === "portal") copy.instruction = "Please use the button below to access your application and create a password. Once submitted, you can continue in the investor portal.";
     return applicationLetter({ ...common, months: 0, apy: "", terms: promoTerms.filter((term) => selectedRates.includes(term.months)), offer: offer ?? blankOffer, link: previewLink, variant: "promo", copy });
-  }, [lead, kind, advisor, brand, terms, offer, cdarsRates, brokeredOffers, previewLink, previewOrigin, promoTerms, selectedRates, emailStyles, promoCode]);
+  }, [lead, kind, advisor, brand, terms, offer, cdarsRates, cdarsIntro, brokeredOffers, previewLink, previewOrigin, promoTerms, selectedRates, emailStyles, promoCode]);
 
   const step = QUICK_MAIL.find((item) => item[0] === kind)?.[2] || "lead_intro";
   const preview = letter ? renderStep(step, "client", {
@@ -3685,6 +3888,162 @@ function LeadSortHeader({ label, column, sort, direction, onSort }) {
   </th>;
 }
 
+function ClientPortfolioUpdates() {
+  const brand = useBrand();
+  const [groups, setGroups] = useState(null);
+  const [logins, setLogins] = useState([]);
+  const [advisors, setAdvisors] = useState([]);
+  const [styles, setStyles] = useState(null);
+  const [openEmail, setOpenEmail] = useState("");
+  const [asOf, setAsOf] = useState(localDateInput);
+  const [advisorId, setAdvisorId] = useState(rememberedAdvisor());
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [clientName, setClientName] = useState("");
+  const [clientEmail, setClientEmail] = useState("");
+  const [formAdvisor, setFormAdvisor] = useState(rememberedAdvisor());
+  const [drafts, setDrafts] = useState([{ openedOn: "", amount: "", apy: "", months: "" }]);
+  const [savingClient, setSavingClient] = useState(false);
+  useEffect(() => {
+    listFundings().then(rows => {
+      const grouped = new Map();
+      for (const row of rows) {
+        if (row.status !== "payment_approved") continue;
+        const email = String(row.email || "").trim().toLowerCase();
+        if (!email) continue;
+        const current = grouped.get(email) || { email, name: "", advisorId: "", rows: [] };
+        const name = String(row.signerName || "").trim();
+        if (name) current.name = name;
+        if (!current.advisorId && row.advisorId) current.advisorId = row.advisorId;
+        current.rows.push(row);
+        current.rows.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+        grouped.set(email, current);
+      }
+      setGroups([...grouped.values()].sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)));
+    }).catch(() => setError("Active CDs could not be loaded."));
+    listAdvisors().then(setAdvisors).catch(() => setAdvisors([]));
+    listManualCdClients().then(setLogins).catch(() => setLogins([]));
+    getEmailStyles().then(setStyles).catch(() => setStyles(null));
+  }, [reloadKey]);
+  useEffect(() => {
+    rememberAdvisor(advisorId);
+  }, [advisorId]);
+  const open = (groups || []).find(group => group.email === openEmail) || null;
+  const advisor = advisors.find(item => item.id === advisorId) || null;
+  const holdings = open ? portfolioHoldings(open.rows, open.email, "", null) : [];
+  const letter = open && advisor && holdings.length ? cdUpdateLetter({
+    leadName: open.name || open.email,
+    company: brand.companyName,
+    asOf,
+    holdings,
+    advisor,
+    logo: brand.emailLogo,
+    portalUrl: brand.publicDomain,
+    companyPhone: brand.companyPhone
+  }) : null;
+  const previewHtml = letter ? applyEmailStyle(letter.html, styles?.advisor || "classic", styles?.colors || null) : "";
+  async function sendUpdate() {
+    if (!open) return;
+    setError("");
+    setNotice("");
+    setPending(true);
+    try {
+      const result = await sendActiveCdUpdate({ data: { id: open.rows[0].id, asOf, advisorId: advisor?.id || open.advisorId || "" } });
+      setOpenEmail("");
+      setNotice(`Portfolio update sent to ${result.email}. It includes every active CD.`);
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "The update could not be sent.");
+    } finally {
+      setPending(false);
+    }
+  }
+  function patchDraft(index, field, value) {
+    setDrafts(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, [field]: value } : item));
+  }
+  async function saveClient(event) {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setSavingClient(true);
+    try {
+      const result = await saveExistingClientCds({ data: { name: clientName, email: clientEmail, advisorId: formAdvisor, cds: drafts } });
+      setClientName("");
+      setClientEmail("");
+      setDrafts([{ openedOn: "", amount: "", apy: "", months: "" }]);
+      setReloadKey(value => value + 1);
+      setNotice(result.password ? `${result.count} active ${result.count === 1 ? "CD" : "CDs"} added for ${result.email}. Portal login ${result.email} · temporary password ${result.password}` : `${result.count} active ${result.count === 1 ? "CD" : "CDs"} added for ${result.email}. The existing portal login was kept.`);
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "The client could not be saved.");
+    } finally {
+      setSavingClient(false);
+    }
+  }
+  return <div className="mt-6">
+    <h2 className="text-lg font-semibold text-primary">CD portfolio updates</h2>
+    <p className="mt-1 text-sm text-fg">Clients with more than one active CD are listed once. Add a client who already held certificates before this desk, then send one report for every CD.</p>
+    <form className="mt-4 rounded-lg border border-border bg-surface p-4" onSubmit={event => void saveClient(event)}>
+      <h3 className="text-base font-semibold text-primary">Add a client with active CDs</h3>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm"><span className="font-semibold text-primary">Name</span><input className={`${controlClass} mt-1`} value={clientName} onChange={event => setClientName(event.target.value)} /></label>
+        <label className="block text-sm"><span className="font-semibold text-primary">Email</span><input type="email" className={`${controlClass} mt-1`} value={clientEmail} onChange={event => setClientEmail(event.target.value)} /></label>
+        <label className="block text-sm sm:col-span-2"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={formAdvisor} onChange={event => setFormAdvisor(event.target.value)}><option value="">Choose an advisor</option>{advisors.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      </div>
+      <div className="mt-4 grid gap-3">
+        {drafts.map((cd, index) => <div key={index} className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-4">
+          <p className="text-sm font-semibold text-primary sm:col-span-4">CD {index + 1}</p>
+          <label className="block text-sm"><span className="font-semibold text-primary">Opened</span><input type="date" className={`${controlClass} mt-1`} value={cd.openedOn} onChange={event => patchDraft(index, "openedOn", event.target.value)} /></label>
+          <label className="block text-sm"><span className="font-semibold text-primary">Principal</span><input className={`${controlClass} mt-1`} inputMode="decimal" placeholder="250,000" value={cd.amount} onChange={event => patchDraft(index, "amount", event.target.value)} /></label>
+          <label className="block text-sm"><span className="font-semibold text-primary">Rate</span><input className={`${controlClass} mt-1`} placeholder="5.125%" value={cd.apy} onChange={event => patchDraft(index, "apy", event.target.value)} /></label>
+          <label className="block text-sm"><span className="font-semibold text-primary">Term, months</span><input className={`${controlClass} mt-1`} inputMode="numeric" placeholder="22" value={cd.months} onChange={event => patchDraft(index, "months", event.target.value.replace(/[^\d]/g, "").slice(0, 3))} /></label>
+          {drafts.length > 1 ? <div className="sm:col-span-4"><button type="button" className="text-sm font-semibold text-primary" onClick={() => setDrafts(current => current.filter((_, itemIndex) => itemIndex !== index))}>Remove this CD</button></div> : null}
+        </div>)}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary" disabled={drafts.length >= 12} onClick={() => setDrafts(current => [...current, { openedOn: "", amount: "", apy: "", months: "" }])}>Add another CD</button>
+        <button type="submit" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={savingClient}>{savingClient ? "Saving…" : "Save client"}</button>
+      </div>
+    </form>
+    {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
+    {notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}
+    {!groups ? <p className="mt-3 text-sm text-fg">Loading…</p> : groups.length === 0 ? <p className="mt-3 text-sm text-fg">No clients with an active CD yet.</p> : <ul className="mt-3 grid gap-3">{groups.map(group => <li key={group.email} className="rounded-lg border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div>
+          <p className="font-semibold text-primary">{group.name || group.email}</p>
+          <p className="text-sm text-fg">{group.email} · {group.rows.length} active {group.rows.length === 1 ? "CD" : "CDs"}</p>
+          <ul className="mt-2 grid gap-1">
+            {group.rows.map(row => {
+              const months = Number(String(row.termLabel || "").match(/(\d+)-month/)?.[1] || 0);
+              return <li key={row.id} className="text-sm text-fg">{row.termLabel || "Certificate"} · {row.amount} · opened {row.createdAt}{months ? ` · matures ${addMonths(row.createdAt, months)}` : ""}</li>;
+            })}
+          </ul>
+          {(() => {
+            const login = logins.find(item => item.email === group.email);
+            if (!login) return null;
+            return <p className="mt-2 text-sm text-fg">{login.pendingPassword ? `Portal login ${login.email} · temporary password ${login.pendingPassword}` : login.hasLogin ? "Portal login exists. Set a new temporary password under Active CDs added on the desk to see it." : "No portal login yet. Create one under Active CDs added on the desk."}</p>;
+          })()}
+        </div>
+        <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => {
+          setError("");
+          setOpenEmail(current => {
+            const next = current === group.email ? "" : group.email;
+            if (next) setAdvisorId(group.advisorId || rememberedAdvisor());
+            return next;
+          });
+        }}>{openEmail === group.email ? "Hide update" : "Send update"}</button>
+      </div>
+      {openEmail === group.email ? <div className="border-t border-border px-4 py-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm"><span className="font-semibold text-primary">As of</span><input type="date" className={`${controlClass} mt-1`} value={asOf} onChange={event => setAsOf(event.target.value)} /></label>
+          <label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} onChange={event => setAdvisorId(event.target.value)}><option value="">Choose an advisor</option>{advisors.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        </div>
+        {letter ? <LetterPreview html={previewHtml} title={letter.subject} height="h-[640px]" meta={<div><p className="mt-3"><span className="inline-block w-14 text-[#8c8c8c]">From</span>{advisor.mailbox ? `${advisor.name} <${advisor.mailbox}>` : advisor.name}</p><p className="mt-1"><span className="inline-block w-14 text-[#8c8c8c]">To</span>{`${group.name || group.email} <${group.email}>`}</p><p className="mt-1 font-semibold text-primary"><span className="inline-block w-14 font-normal text-[#8c8c8c]">Subject</span>{letter.subject}</p></div>} /> : <p className="mt-3 text-sm text-fg">Choose an advisor to preview every active CD for this client.</p>}
+        <button type="button" className="mt-3 min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending || !letter} onClick={() => void sendUpdate()}>{pending ? "Sending…" : "Send current update"}</button>
+      </div> : null}
+    </li>)}</ul>}
+  </div>;
+}
 function ClientsPanel({
   rows,
   onRefresh,
@@ -3715,6 +4074,7 @@ function ClientsPanel({
   return <section>
     <h1 className="text-3xl font-semibold">Clients</h1>
     <p className="mt-2 text-fg">Approved investors, including clients whose active CD was added on the desk. Sign in as a client to open their portal.</p>
+    <ClientPortfolioUpdates />
     {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
     <ManualCdClients onRefresh={onRefresh} onOpen={openAs} pendingId={pendingId} />
     {listed.length === 0 ? <p className="mt-4 rounded-lg border border-border bg-surface px-4 py-6 text-sm text-fg">No approved application clients yet.</p> : <div className="mt-4 overflow-x-auto rounded-lg border border-border bg-surface"><table className="w-full min-w-[640px] text-left text-sm"><thead className="border-b border-border text-xs tracking-wide text-primary uppercase"><tr><th className="px-4 py-3 font-semibold">Client</th><th className="px-4 py-3 font-semibold">Account</th><th className="px-4 py-3 font-semibold">Approved</th><th className="px-4 py-3 font-semibold" /></tr></thead><tbody>{listed.map(row => <tr key={row.id} className={"cursor-pointer border-b border-border last:border-0 " + (row.id === selectedId ? "bg-step-idle" : "")} onClick={() => setSelectedId(row.id)}><td className="px-4 py-3"><span className="block font-semibold text-primary">{row.applicantName}</span><span className="text-fg">{row.email}</span></td><td className="px-4 py-3">{row.accountType}</td><td className="px-4 py-3">{row.submittedAt} UTC</td><td className="px-4 py-3 text-right"><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pendingId === row.id} onClick={event => {
@@ -3791,6 +4151,7 @@ function ManualCdClients({ onRefresh, onOpen, pendingId }) {
         <div>
           <p className="font-semibold text-primary">{row.name}</p>
           <p className="text-sm text-fg">{row.email} · CD opened {row.openedOn}</p>
+          <p className="mt-1 text-sm text-fg">{row.pendingPassword ? `Portal login ${row.email} · temporary password ${row.pendingPassword}` : row.hasLogin ? "Portal login exists. Create a new temporary password to see it again." : "No portal login yet."}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending === row.email} onClick={() => void createLogin(row.email)}>{pending === row.email && !row.pendingPassword ? "Creating…" : row.hasLogin ? "New temporary password" : "Create portal login"}</button>
@@ -3956,8 +4317,78 @@ function PipelineSteps({
   </div>;
 }
 
+function assistedStepActions(index) {
+  if (index === 0) return [{ id: "promo", label: "Resend rates intro" }, { id: "exclusive", label: "Promo rates" }];
+  if (index === 1) return [{ id: "application", label: "Send application" }, { id: "link", label: "Send new link" }, { id: "reminder", label: "Promo reminder" }, { id: "cdars", label: "CDARS" }, { id: "received", label: "App and ID received" }];
+  if (index === 2) return [{ id: "funding", label: "Open investments" }];
+  if (index === 3) return [{ id: "invoices", label: "Open invoices" }];
+  if (index === 4 || index === 5) return [{ id: "transactions", label: "Open transactions" }];
+  return [{ id: "active", label: "Open active CDs" }];
+}
+
+function AssistedDealTree({ rows, pending, onApplication, onResend, onReceived, onPromo, onExclusive, onReminder, onCdars, onOpenSection }) {
+  const groups = [];
+  for (const row of rows) {
+    const key = String(row.name || row.email || "").trim().toLowerCase();
+    let group = groups.find(item => item.key === key);
+    if (!group) {
+      group = { key, name: row.name || row.email, rows: [] };
+      groups.push(group);
+    }
+    group.rows.push(row);
+  }
+  function choose(row, action) {
+    if (action === "promo") onPromo(row);
+    else if (action === "exclusive") onExclusive(row);
+    else if (action === "reminder") onReminder(row);
+    else if (action === "cdars") onCdars(row);
+    else if (action === "application") onApplication(row);
+    else if (action === "link") onResend(row);
+    else if (action === "received") onReceived(row);
+    else if (action) onOpenSection(action);
+  }
+  if (groups.length === 0) return <p className="mt-4 text-sm text-fg">No assisted deals yet.</p>;
+  return <ul className="mt-4 grid gap-4">
+    {groups.map(group => <li key={group.key} className="rounded-lg border border-border bg-surface px-4 py-3">
+      <p className="font-semibold text-primary">{group.name}</p>
+      <div className="mt-3 grid gap-4">
+        {group.rows.map(row => {
+          const view = pipelineView(row);
+          return <div key={row.email}>
+            <p className="text-sm text-fg">{row.email}{row.advisorName ? ` · ${row.advisorName}` : ""}</p>
+            <ol className="mt-2">
+              {PIPELINE_STEPS.map((name, index) => {
+                const done = view.done[index];
+                const active = view.current === index;
+                const last = index === PIPELINE_STEPS.length - 1;
+                const actions = active ? assistedStepActions(index) : [];
+                return <li key={name} className="grid grid-cols-[28px_minmax(0,1fr)] gap-3">
+                  <div className="flex flex-col items-center">
+                    <span className={"flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold " + (done ? "bg-step-done text-on-primary" : active ? "bg-step text-on-primary" : "bg-step-idle text-step")}>{done ? <Check className="size-3.5" aria-hidden="true" /> : index + 1}</span>
+                    {last ? null : <span className={"mt-1 w-px flex-1 " + (done ? "bg-step-done" : "bg-step-idle")} />}
+                  </div>
+                  <div className={last ? "" : "pb-4"}>
+                    <p className={active ? "text-sm font-semibold text-primary" : "text-sm text-fg"}>{name}</p>
+                    {view.badges[index]?.length ? <p className="mt-1 flex flex-wrap gap-1">{view.badges[index].map(badge => <span key={badge.text} className={"rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-tight " + statusBadgeClass(badge.tone)}>{badge.text}</span>)}</p> : null}
+                    {actions.length ? <select className={`${controlClass} mt-2 max-w-xs`} aria-label={`${name} next step`} value="" disabled={pending} onChange={event => { const action = event.target.value; event.target.value = ""; if (action) choose(row, action); }}>
+                      <option value="">Next step</option>
+                      {actions.map(action => <option key={action.id} value={action.id}>{action.label}</option>)}
+                    </select> : null}
+                  </div>
+                </li>;
+              })}
+            </ol>
+          </div>;
+        })}
+      </div>
+    </li>)}
+  </ul>;
+}
+
 function IntroOpensPanel({
-  onApplication
+  onApplication,
+  onOpenSection = () => {},
+  assistedOnly = false
 }) {
   const brand = useBrand();
   const [rows, setRows] = useState(null);
@@ -4219,16 +4650,26 @@ function IntroOpensPanel({
     portalUrl: brand.publicDomain,
     companyPhone: brand.companyPhone
   }) : null;
+  function listed(row) {
+    const needle = query.trim().toLowerCase();
+    const lead = `${row.name} ${row.email} ${row.phone || ""}`.toLowerCase();
+    if (needle && !lead.includes(needle)) return false;
+    if (assistedOnly && row.process === "portal") return false;
+    if (advisorId === "none") return !row.advisorId;
+    if (advisorId) return row.advisorId === advisorId;
+    return true;
+  }
+  const listedRows = (rows ?? []).filter(listed);
   return <section>
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-3xl font-semibold">{view === "trash" ? "Trash" : "Opens"}</h1>
-        <p className="mt-2 max-w-2xl text-fg">{view === "trash" ? "Restore an open to put it back in the list, or remove it for good." : "A lead appears after a rates introduction, Promo rates, Promo rates 250+, or an application email. Status badges sit under the step. An expired application link can be sent again."}</p>
+        <h1 className="text-3xl font-semibold">{assistedOnly ? "Assisted deals" : view === "trash" ? "Trash" : "Opens"}</h1>
+        <p className="mt-2 max-w-2xl text-fg">{assistedOnly ? "Advisor-assisted deals, grouped by lead. The steps run down the page, and only the active step has a next-step dropdown." : view === "trash" ? "Restore an open to put it back in the list, or remove it for good." : "A lead appears after a rates introduction, Promo rates, Promo rates 250+, or an application email. Status badges sit under the step. An expired application link can be sent again."}</p>
       </div>
       {view === "open" ? <button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending} onClick={() => void sync()}>{pending ? "Syncing…" : "Sync status"}</button> : null}
     </div>
     <div className="mt-4 flex flex-wrap gap-2">
-      {[["open", "Opens"], ["trash", "Trash"]].map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (view === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setView(id)}>{label}</button>)}
+      {(assistedOnly ? [] : [["open", "Opens"], ["trash", "Trash"]]).map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (view === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setView(id)}>{label}</button>)}
     </div>
     {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
     {notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}
@@ -4260,7 +4701,7 @@ function IntroOpensPanel({
         </select>
       </label>
     </div>
-    {view === "open" ? <div className="mt-3 flex flex-wrap items-end gap-3">
+    {view === "open" && !assistedOnly ? <div className="mt-3 flex flex-wrap items-end gap-3">
       <label className="block text-sm"><span className="font-semibold text-primary">From</span><input type="date" className={`${controlClass} mt-1`} value={reportFrom} onChange={event => setReportFrom(event.target.value)} /></label>
       <label className="block text-sm"><span className="font-semibold text-primary">To</span><input type="date" className={`${controlClass} mt-1`} value={reportTo} onChange={event => setReportTo(event.target.value)} /></label>
       <label className="mb-2 flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" checked={reportApplications} onChange={event => setReportApplications(event.target.checked)} />Application email sent</label>
@@ -4290,15 +4731,24 @@ function IntroOpensPanel({
         }).catch(caught => setError(caught instanceof Error && caught.message ? caught.message : "The report could not be created.")).finally(() => setPending(false));
       }}>{pending ? "Preparing…" : "Download PDF"}</button>
     </div> : null}
-    <ul className="mt-4 grid gap-3">
-      {(rows ?? []).filter(row => {
-        const needle = query.trim().toLowerCase();
-        const lead = `${row.name} ${row.email} ${row.phone || ""}`.toLowerCase();
-        if (needle && !lead.includes(needle)) return false;
-        if (advisorId === "none") return !row.advisorId;
-        if (advisorId) return row.advisorId === advisorId;
-        return true;
-      }).map(row => {
+    {assistedOnly && rows ? <AssistedDealTree rows={listedRows} pending={pending} onApplication={row => onApplication({
+      id: row.leadId,
+      name: row.name,
+      email: row.email,
+      phone: row.phone,
+      amount: row.amount,
+      term: row.term,
+      objective: "",
+      liquidity: "",
+      source: "",
+      status: "",
+      advisorId: row.advisorId,
+      receivedAt: new Date().toISOString(),
+      process: "assisted"
+    })} onResend={row => void resendApplication(row)} onReceived={row => void openAccountReview(row)} onPromo={row => void resendPromo(row)} onExclusive={row => void sendExclusive(row)} onReminder={row => void sendReminder(row)} onCdars={row => void sendCdars(row)} onOpenSection={onOpenSection} /> : null}
+    {assistedOnly && !rows ? <p className="mt-4 text-sm text-fg">Loading…</p> : null}
+    {assistedOnly ? null : <ul className="mt-4 grid gap-3">
+      {listedRows.map(row => {
         const applied = Boolean(row.applicationStatus);
         const linkExpired = !applied && row.applicationSent && row.inviteStatus !== "open";
         return <li key={row.email} className="rounded-lg border border-border bg-surface px-4 py-3">
@@ -4337,15 +4787,8 @@ function IntroOpensPanel({
           </div>
         </li>;
       })}
-    </ul>
-    {rows && rows.length === 0 ? <p className="mt-4 text-sm text-fg">{view === "trash" ? "Trash is empty." : "No promo or application emails have been sent yet."}</p> : rows && !rows.some(row => {
-      const needle = query.trim().toLowerCase();
-      const lead = `${row.name} ${row.email} ${row.phone || ""}`.toLowerCase();
-      if (needle && !lead.includes(needle)) return false;
-      if (advisorId === "none") return !row.advisorId;
-      if (advisorId) return row.advisorId === advisorId;
-      return true;
-    }) ? <p className="mt-4 text-sm text-fg">No opens match this search.</p> : null}
+    </ul>}
+    {assistedOnly || !rows ? null : rows.length === 0 ? <p className="mt-4 text-sm text-fg">{view === "trash" ? "Trash is empty." : "No promo or application emails have been sent yet."}</p> : listedRows.length === 0 ? <p className="mt-4 text-sm text-fg">No opens match this search.</p> : null}
   </section>;
 }
 
@@ -4702,101 +5145,136 @@ var ADVISOR_MENU = [{
   label: "Your desk",
   items: [{
     id: "pipeline-leads",
-    label: "Leads"
+    label: "Leads",
+    icon: Users
   }, {
     id: "phone",
-    label: "Phone"
+    label: "Phone",
+    icon: Phone
   }, {
     id: "leads",
-    label: "Lead emails"
+    label: "Lead emails",
+    icon: Mail
   }, {
     id: "inbox",
-    label: "Inbox"
+    label: "Inbox",
+    icon: Inbox
   }, {
     id: "sent",
-    label: "Sent"
+    label: "Sent",
+    icon: Send
   }]
 }];
 var DESK_MENU = [{
   label: "Pipeline",
   items: [{
     id: "dashboard",
-    label: "Dashboard"
+    label: "Dashboard",
+    icon: LayoutDashboard
   }, {
     id: "applications",
-    label: "Applications"
+    label: "Applications",
+    icon: FileText
   }, {
     id: "pipeline-leads",
-    label: "Leads"
+    label: "Leads",
+    icon: Users
   }, {
     id: "pipeline-opens",
-    label: "Opens"
+    label: "Opens",
+    icon: MailOpen
+  }, {
+    id: "pipeline-assisted",
+    label: "Assisted deals",
+    icon: GitBranch
   }]
 }, {
   label: "Certificates",
   items: [{
     id: "funding",
-    label: "Investments"
+    label: "Investments",
+    icon: Landmark
   }, {
     id: "active",
-    label: "Active CDs"
+    label: "Active CDs",
+    icon: BadgeCheck
   }, {
     id: "invoices",
-    label: "Invoices"
+    label: "Invoices",
+    icon: Receipt
   }, {
     id: "transactions",
-    label: "Transactions"
+    label: "Transactions",
+    icon: ArrowLeftRight
   }]
 }, {
   label: "Desk",
   items: [{
     id: "clients",
-    label: "Clients"
+    label: "Clients",
+    icon: Contact
   }, {
     id: "advisors",
-    label: "Advisors"
+    label: "Advisors",
+    icon: UserRound
   }, {
     id: "phone",
-    label: "Phone"
+    label: "Phone",
+    icon: Phone
   }, {
     id: "inbox",
-    label: "Inbox"
+    label: "Inbox",
+    icon: Inbox
   }, {
     id: "leads",
-    label: "Lead emails"
+    label: "Lead emails",
+    icon: Mail
   }, {
     id: "mail-status",
-    label: "Email status"
+    label: "Email status",
+    icon: Activity
   }, {
     id: "sent",
-    label: "Sent"
+    label: "Sent",
+    icon: Send
   }]
 }, {
   label: "Settings",
   items: [{
     id: "settings-general",
-    label: "General"
+    label: "General",
+    icon: Settings
   }, {
     id: "settings-logos",
-    label: "Logos"
+    label: "Logos",
+    icon: Image
   }, {
     id: "settings-appearance",
-    label: "Appearance"
+    label: "Appearance",
+    icon: Palette
   }, {
     id: "settings-misc",
-    label: "Misc"
+    label: "Misc",
+    icon: SlidersHorizontal
+  }, {
+    id: "settings-presets",
+    label: "Invoice accounts",
+    icon: Building2
   }, {
     id: "emails",
-    label: "Email templates"
+    label: "Email templates",
+    icon: Mails
   }]
 }, {
   label: "Pricing",
   items: [{
     id: "investments",
-    label: "Rates and promo"
+    label: "Rates and promo",
+    icon: Percent
   }, {
     id: "brokered",
-    label: "Brokered CDs"
+    label: "Brokered CDs",
+    icon: CircleDollarSign
   }]
 }];
 function DeskNav({
@@ -4804,14 +5282,22 @@ function DeskNav({
   onSelect,
   menu = DESK_MENU
 }) {
-  return <nav className="grid content-start gap-6" aria-label="Desk">{menu.map(group => <div key={group.label}><p className="px-3 text-[11px] font-semibold tracking-widest text-[#8c8c8c] uppercase">{group.label}</p><ul className="mt-1 grid gap-0.5">{group.items.map(item => <li key={item.id}><TabButton active={tab === item.id} onClick={() => onSelect(item.id)}>{item.label}</TabButton></li>)}</ul></div>)}</nav>;
+  const [closed, setClosed] = useState([]);
+  function toggle(label) {
+    setClosed(current => current.includes(label) ? current.filter(item => item !== label) : [...current, label]);
+  }
+  return <nav className="grid content-start gap-4" aria-label="Desk">{menu.map(group => {
+    const rolled = closed.includes(group.label);
+    return <div key={group.label}><button type="button" className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 text-left" aria-expanded={!rolled} onClick={() => toggle(group.label)}><span className="text-[11px] font-semibold tracking-widest text-[#8c8c8c] uppercase">{group.label}</span><ChevronDown className={"size-4 shrink-0 text-[#8c8c8c] transition " + (rolled ? "-rotate-90" : "")} aria-hidden="true" /></button>{rolled ? null : <ul className="mt-1 grid gap-0.5">{group.items.map(item => <li key={item.id}><TabButton active={tab === item.id} icon={item.icon} onClick={() => onSelect(item.id)}>{item.label}</TabButton></li>)}</ul>}</div>;
+  })}</nav>;
 }
 function TabButton({
   active,
   onClick,
+  icon: Icon,
   children
 }) {
-  return <button type="button" className={"min-h-10 w-full rounded-lg px-3 py-2 text-left text-sm " + (active ? "bg-[#e8f4ff] font-semibold text-action" : "font-medium text-primary hover:bg-white")} aria-current={active ? "page" : void 0} onClick={onClick}>{children}</button>;
+  return <button type="button" className={"flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm " + (active ? "bg-[#e8f4ff] font-semibold text-action" : "font-medium text-primary hover:bg-white")} aria-current={active ? "page" : void 0} onClick={onClick}>{Icon ? <Icon className="size-4 shrink-0" aria-hidden="true" /> : null}<span>{children}</span></button>;
 }
 function Stat({
   label,

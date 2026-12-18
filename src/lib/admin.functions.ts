@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { connect } from "node:net";
 import type { FormState } from "@/lib/application-data";
 import { cleanBackupEmail, cleanCloudflareCode, cleanCompanyName, cleanPublicDomain, DEFAULT_COMPANY_NAME } from "@/lib/company";
 import type { Sql } from "@/lib/db";
@@ -8,8 +9,8 @@ import type { MailFile, MailStep } from "@/lib/mail.server";
 import type { LeadCopy, ApplicationCopy } from "@/lib/email-templates";
 import { normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors, normalizeTrustBlocks, EMAIL_COLOR_FIELDS, type EmailColors } from "@/lib/email-templates";
 import { dollarInputError, formatBonus, matchTier, parseDollarAmount, PROMO_MINIMUM, promoMonths, type PromoOffer, type PromoTier } from "@/lib/promo";
-import { cdarsAmountError, cdarsRatesReady, CDARS_TERMS, normalizeCdarsRates, type CdarsRate } from "@/lib/cdars";
-import { resolveInvoiceBilling, type InvoiceBilling } from "@/lib/invoice-billing";
+import { cdarsAmountError, cdarsRatesReady, CDARS_INTRO_NOTE, CDARS_TERMS, DEFAULT_CDARS_INTRO_RATES, normalizeCdarsIntroRates, normalizeCdarsRates, type CdarsRate } from "@/lib/cdars";
+import { resolveInvoiceBilling, defaultInvoicePreset, type InvoiceAccountPreset, type InvoiceBilling } from "@/lib/invoice-billing";
 
 export type ApplicationPayload = Omit<FormState, "password" | "confirmPassword">;
 
@@ -259,7 +260,7 @@ export const submitApplication = createServerFn({ method: "POST" })
     const { getSql } = await import("@/lib/db");
     const { hashPassword } = await import("@/lib/passwords.server");
     const sql = await getSql();
-    const id = crypto.randomUUID();
+    await ensureCrmLeads(sql);
     const email = data.email.trim().toLowerCase();
     const inviteToken = data.inviteToken?.trim() || "";
     let invited: { months: number; promoCode: string; kind: string; exclusiveApy: string; process: "assisted" | "portal"; advisorName: string; advisorMailbox: string; promoTerms: number[] } | null = null;
@@ -267,12 +268,32 @@ export const submitApplication = createServerFn({ method: "POST" })
     if (inviteToken) {
       const { readLeadInvite } = await import("@/lib/lead-invites.server");
       const invite = await readLeadInvite(sql, inviteToken);
-      if (invite.status !== "open") throw new Error("This application link has expired.");
-      invited = { months: invite.months, promoCode: invite.promoCode, kind: invite.kind, exclusiveApy: invite.exclusiveApy || "", process: invite.process, advisorName: invite.advisorName, advisorMailbox: invite.advisorMailbox, promoTerms: invite.promoTerms || [] };
-      leadContact = { email: invite.email.trim().toLowerCase(), name: invite.name.trim() };
+      if (invite.status !== "open" && invite.status !== "used") throw new Error("This application link has expired.");
+      if (invite.status === "open") {
+        invited = { months: invite.months, promoCode: invite.promoCode, kind: invite.kind, exclusiveApy: invite.exclusiveApy || "", process: invite.process, advisorName: invite.advisorName, advisorMailbox: invite.advisorMailbox, promoTerms: invite.promoTerms || [] };
+        leadContact = { email: invite.email.trim().toLowerCase(), name: invite.name.trim() };
+      }
     }
-    const assisted = invited?.process === "assisted";
-    if (assisted && !(invited?.advisorMailbox || "").trim()) throw new Error("This link has no advisor mailbox. Ask your advisor for a new one.");
+    const leads = await sql<{ process: string; advisor_id: string }>`
+      select case when process = 'portal' then 'portal' else 'assisted' end as process,
+             coalesce(advisor_id, '') as advisor_id
+      from crm_leads
+      where ${email} = any (
+        select btrim(item) from unnest(string_to_array(lower(replace(email, ';', ',')), ',')) as item
+      )
+      order by received_at desc
+      limit 1
+    `;
+    const lead = leads[0];
+    const assisted = lead ? lead.process !== "portal" : invited?.process === "assisted";
+    let advisorMailbox = (invited?.advisorMailbox || "").trim();
+    let advisorName = invited?.advisorName || "";
+    if (assisted && !advisorMailbox && lead?.advisor_id) {
+      const advisors = await sql<{ name: string; mailbox: string }>`select name, coalesce(mailbox, '') as mailbox from advisors where id = ${lead.advisor_id}`;
+      advisorMailbox = (advisors[0]?.mailbox || "").trim();
+      advisorName = advisors[0]?.name || advisorName;
+    }
+    if (assisted && !advisorMailbox) throw new Error("This application has no advisor mailbox. Ask your advisor for a new link.");
     if (!assisted) {
       if (!data.password || data.password.length < 8) throw new Error("A password is required.");
       if (data.password !== data.confirmPassword) throw new Error("Passwords do not match.");
@@ -302,11 +323,32 @@ export const submitApplication = createServerFn({ method: "POST" })
     const name = [stored.firstName, stored.middleName, stored.surname].filter(Boolean).join(" ");
     if (leadContact?.email && leadContact.name) Object.assign(stored, { leadEmail: leadContact.email, leadName: leadContact.name });
     const passwordHash = assisted ? null : await hashPassword(data.password);
-    await sql`
-      insert into applications (id, applicant_name, email, account_type, currency, payload, password_hash)
-      values (${id}, ${name}, ${email}, ${stored.accountType}, ${stored.currency}, ${JSON.stringify(stored)}::jsonb, ${passwordHash})
+    const prior = await sql<{ id: string }>`
+      select id from applications where lower(email) = ${email} and status = 'pending' order by submitted_at desc limit 1
     `;
+    const id = prior[0]?.id || crypto.randomUUID();
+    if (prior[0]) {
+      await sql`
+        update applications
+        set applicant_name = ${name}, account_type = ${stored.accountType}, currency = ${stored.currency},
+            payload = ${JSON.stringify(stored)}::jsonb, password_hash = ${passwordHash}, submitted_at = now()
+        where id = ${id}
+      `;
+    } else {
+      await sql`
+        insert into applications (id, applicant_name, email, account_type, currency, payload, password_hash)
+        values (${id}, ${name}, ${email}, ${stored.accountType}, ${stored.currency}, ${JSON.stringify(stored)}::jsonb, ${passwordHash})
+      `;
+    }
     if (inviteToken) await sql`update lead_invites set used_at = now() where token = ${inviteToken} and used_at is null`;
+    const { ensureMailColumn } = await import("@/lib/mail.server");
+    await ensureMailColumn(sql);
+    const alreadySent = await sql<{ id: string }>`
+      select id from notifications
+      where related_id = ${id} and step = 'application_submitted' and audience = 'client' and delivery = 'sent'
+      limit 1
+    `;
+    if (alreadySent[0]) return { id };
     const deskDetail = applicationDeskDetail(stored);
     const deskFiles = applicationFiles(stored);
     if (assisted) {
@@ -314,15 +356,15 @@ export const submitApplication = createServerFn({ method: "POST" })
       await sendTelegramNotice(
         sql,
         `New application from ${name}`,
-        `${name} (${email}) submitted an application.\nAdvisor assisted. No portal sign-in.${invited?.advisorName ? `\nAdvisor: ${invited.advisorName}` : ""}`,
+        `${name} (${email}) submitted an application.\nAdvisor assisted. No portal sign-in.${advisorName ? `\nAdvisor: ${advisorName}` : ""}`,
         deskDetail,
         deskFiles,
       ).catch(() => undefined);
       await sendAdvisorClientLetter(sql, {
         to: email,
         name,
-        mailbox: invited?.advisorMailbox,
-        advisorName: invited?.advisorName,
+        mailbox: advisorMailbox,
+        advisorName,
         subject: "We received your application",
         message: `We received your ${stored.accountType} application.\n\nThank you for completing and submitting your application. It has been received and is now under review.\n\nWe will examine the information you provided and confirm that your application is in order. Please wait for our approval email, which will follow once the review is complete. No further action is required from you until that email arrives.`,
         step: "application_submitted",
@@ -531,10 +573,15 @@ export const listApplications = createServerFn({ method: "GET" }).handler(async 
     currency: string;
     payload: ApplicationPayload | string;
   }>`
-    select id, status, to_char(submitted_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as submitted_at,
-           applicant_name, email, account_type, currency, payload
-    from applications
-    order by submitted_at desc
+    select id, status, submitted_at, applicant_name, email, account_type, currency, payload
+    from (
+      select distinct on (lower(email))
+             id, status, to_char(submitted_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as submitted_at,
+             applicant_name, email, account_type, currency, payload, submitted_at as submitted_sort
+      from applications
+      order by lower(email), submitted_at desc
+    ) latest
+    order by submitted_sort desc
   `;
   return rows.map((row) => ({
     id: row.id,
@@ -1469,6 +1516,36 @@ export const saveSmtpSetup = createServerFn({ method: "POST" })
     return mailSetupView(sql);
   });
 
+export const saveShortLinkSetup = createServerFn({ method: "POST" })
+  .validator((input: { apiKey?: string; domain?: string; clearKey?: boolean }) => ({
+    apiKey: input.apiKey || "",
+    domain: input.domain || "",
+    clearKey: Boolean(input.clearKey),
+  }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { cleanShortKey, cleanShortDomain } = await import("@/lib/mail.server");
+    const apiKey = data.clearKey ? "" : cleanShortKey(data.apiKey);
+    const domain = cleanShortDomain(data.domain);
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    if (data.clearKey) {
+      await sql`delete from site_settings where key = 'shortio_api_key'`;
+    } else if (apiKey) {
+      await sql`
+        insert into site_settings (key, value) values ('shortio_api_key', ${apiKey})
+        on conflict (key) do update set value = excluded.value
+      `;
+    }
+    if (!domain) await sql`delete from site_settings where key = 'shortio_domain'`;
+    else await sql`
+      insert into site_settings (key, value) values ('shortio_domain', ${domain})
+      on conflict (key) do update set value = excluded.value
+    `;
+    const { mailSetupView } = await import("@/lib/mail.server");
+    return mailSetupView(sql);
+  });
+
 export const saveTelegramSetup = createServerFn({ method: "POST" })
   .validator((input: { token: string; chatId: string; clear: boolean }) => ({
     token: input.token || "",
@@ -2182,12 +2259,12 @@ export const createClientFunding = createServerFn({ method: "POST" })
     await ensureContactColumns(sql);
     const clients = await sql<{ email: string; applicant_name: string; payload: ApplicationPayload | string }>`
       select email, applicant_name, payload from applications
-      where lower(email) = ${data.email} and status = 'approved'
+      where lower(email) = ${data.email}
       order by submitted_at desc
       limit 1
     `;
     const client = clients[0];
-    if (!client) throw new Error("That client is not approved.");
+    if (!client) throw new Error("Choose a submitted application.");
     const payload = typeof client.payload === "string" ? (JSON.parse(client.payload) as ApplicationPayload) : client.payload;
     const storedSignature = payload?.signature || "";
     const signature = storedSignature.startsWith("data:image/png;base64,") ? storedSignature : "";
@@ -2355,8 +2432,71 @@ export const saveExistingActiveCd = createServerFn({ method: "POST" })
         step: "cd_status_update",
         relatedId: id,
       });
+      await sendTelegramNotice(sql, `CD portfolio update sent to ${name}`, `${name} (${addresses}) was emailed the active CD update as of ${data.asOf}. ${holdings.length} certificate${holdings.length === 1 ? "" : "s"}.`).catch(() => undefined);
     }
     return { id, amount: formatted, term: label, email, emailed: data.send };
+  });
+
+export const saveExistingClientCds = createServerFn({ method: "POST" })
+  .validator((input: { name?: string; email?: string; advisorId?: string; cds?: Array<{ openedOn?: string; amount?: string; apy?: string; months?: number }> }) => {
+    const name = (input.name || "").trim().slice(0, 120);
+    const email = (input.email || "").trim().toLowerCase();
+    const advisorId = (input.advisorId || "").trim();
+    const today = new Date().toISOString().slice(0, 10);
+    if (name.length < 2) throw new Error("Enter the client name.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter the client email.");
+    if (!advisorId) throw new Error("Choose an advisor.");
+    const source = Array.isArray(input.cds) ? input.cds : [];
+    if (!source.length) throw new Error("Add at least one CD.");
+    if (source.length > 12) throw new Error("Twelve CDs is the limit for one client.");
+    const cds = source.map((item, index) => {
+      const openedOn = (item.openedOn || "").trim();
+      const apy = (item.apy || "").trim().replace(/\s*APY/i, "");
+      const months = Math.round(Number(item.months));
+      const amount = parseDollarAmount(item.amount || "");
+      const label = `CD ${index + 1}`;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(openedOn) || Number.isNaN(Date.parse(`${openedOn}T12:00:00.000Z`))) throw new Error(`${label}: enter the date it opened.`);
+      if (openedOn > today) throw new Error(`${label}: the open date cannot be in the future.`);
+      if (amount == null) throw new Error(`${label}: ${dollarInputError(item.amount || "")}`);
+      if (!/^\d+(\.\d{1,3})?%?$/.test(apy)) throw new Error(`${label}: enter the rate, such as 5.125%.`);
+      if (!Number.isFinite(months) || months < 1 || months > 120) throw new Error(`${label}: enter a term between 1 and 120 months.`);
+      return { openedOn, amount: String(amount), apy: apy.endsWith("%") ? apy : `${apy}%`, months };
+    });
+    return { name, email, advisorId, cds };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    await ensureFundingExtras(sql);
+    const advisors = await sql<{ id: string }>`select id from advisors where id = ${data.advisorId}`;
+    if (!advisors[0]) throw new Error("Choose an advisor.");
+    const types = await sql<{ id: string }>`select id from investment_types where id = 'cd'`;
+    if (!types[0]) throw new Error("Certificates are not available.");
+    const { nextFundingCodes } = await import("@/lib/funding-codes.server");
+    const ids: string[] = [];
+    for (const cd of data.cds) {
+      const opened = `${cd.openedOn}T12:00:00.000Z`;
+      const dollars = Number(cd.amount);
+      const formatted = dollars.toLocaleString("en-US", { style: "currency", currency: "USD" });
+      const label = `${cd.months}-month · ${cd.apy.includes("APY") ? cd.apy : `${cd.apy} APY`}`;
+      const codes = await nextFundingCodes(sql, opened);
+      const id = crypto.randomUUID();
+      await sql`
+        insert into fundings (
+          id, email, type_id, amount, frequency, term_label, status, advisor_id,
+          deposit_code, deposit_number, account_number, reference_number, promo_apy, final_apy,
+          origin, signer_name, signature, signed_at, created_at, payment_approved_at
+        ) values (
+          ${id}, ${data.email}, ${"cd"}, ${formatted}, ${""}, ${label}, ${"payment_approved"}, ${data.advisorId},
+          ${codes.depositCode}, ${codes.depositNumber}, ${codes.accountNumber}, ${codes.referenceNumber}, ${"—"}, ${cd.apy},
+          ${"existing"}, ${data.name}, ${""}, ${opened}::timestamptz, ${opened}::timestamptz, ${opened}::timestamptz
+        )
+      `;
+      ids.push(id);
+    }
+    const login = await issueManualPortalLogin(sql, data.email, false);
+    return { email: data.email, count: ids.length, password: login.created ? login.password : "" };
   });
 
 export const updateActiveCdReferences = createServerFn({ method: "POST" })
@@ -2457,6 +2597,7 @@ export const sendActiveCdUpdate = createServerFn({ method: "POST" })
       step: "cd_status_update",
       relatedId: data.id,
     });
+    await sendTelegramNotice(sql, `CD portfolio update sent to ${name}`, `${name} (${email}) was emailed the active CD update as of ${data.asOf}. ${holdings.length} certificate${holdings.length === 1 ? "" : "s"}.`).catch(() => undefined);
     return { email };
   });
 
@@ -3351,6 +3492,39 @@ export const getCdarsRates = createServerFn({ method: "GET" }).handler(async () 
   return readCdarsRates(await getSql());
 });
 
+async function readCdarsIntroSheet(sql: Sql) {
+  const rows = await sql<{ value: string }>`select value from site_settings where key = 'cdars_intro_rates'`;
+  if (!rows[0]) return { note: CDARS_INTRO_NOTE, rates: DEFAULT_CDARS_INTRO_RATES };
+  try {
+    const parsed = JSON.parse(rows[0].value) as { note?: string; rates?: { months: number; apy: string }[] };
+    return {
+      note: String(parsed.note || CDARS_INTRO_NOTE).trim().slice(0, 400) || CDARS_INTRO_NOTE,
+      rates: normalizeCdarsIntroRates(parsed.rates),
+    };
+  } catch {
+    return { note: CDARS_INTRO_NOTE, rates: DEFAULT_CDARS_INTRO_RATES };
+  }
+}
+
+export const getCdarsIntroRates = createServerFn({ method: "GET" }).handler(async () => {
+  const { getSql } = await import("@/lib/db");
+  return readCdarsIntroSheet(await getSql());
+});
+
+export const saveCdarsIntroRates = createServerFn({ method: "POST" })
+  .validator((input: { note?: string; rates?: { months: number; apy: string }[] }) => ({
+    note: String(input.note || "").trim().slice(0, 400),
+    rates: normalizeCdarsIntroRates(input.rates),
+  }))
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const sheet = { note: data.note || CDARS_INTRO_NOTE, rates: data.rates };
+    await saveSetting(sql, "cdars_intro_rates", JSON.stringify(sheet));
+    return sheet;
+  });
+
 export const sendLeadCdars = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; rates?: { months: number; apy: string }[] }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
@@ -3417,12 +3591,12 @@ export const sendLeadCdars = createServerFn({ method: "POST" })
   });
 
 export const sendLeadCdarsIntro = createServerFn({ method: "POST" })
-  .validator((input: { advisorId: string; name: string; email: string; rates?: { months: number; apy: string }[] }) => {
+  .validator((input: { advisorId: string; name: string; email: string }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
     const email = requireLeadEmails(input.email);
     if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
     if (!input.advisorId) throw new Error("Select an advisor.");
-    return { advisorId: input.advisorId, name, email, rates: input.rates ? normalizeCdarsRates(input.rates) : null, cc: leadCc(input) };
+    return { advisorId: input.advisorId, name, email, cc: leadCc(input) };
   })
   .handler(async ({ data }) => {
     await requireOwnLead(data.advisorId, data.email);
@@ -3436,13 +3610,16 @@ export const sendLeadCdarsIntro = createServerFn({ method: "POST" })
     if (!found) throw new Error("Select an advisor.");
     const advisor = { ...found, personalPhone: found.personal_phone };
     if (!advisor.mailbox.trim()) throw new Error("Add this advisor's verified mailbox on the Advisors tab.");
-    const rates = (data.rates || await readCdarsRates(sql)).filter((rate) => rate.apy);
+    const sheet = await readCdarsIntroSheet(sql);
+    if (!sheet.rates.length) throw new Error("Add at least one CDARS intro rate in Rates and promo.");
     const settings = await sql<{ key: string; value: string }>`select key, value from site_settings where key in ('email_logo', 'public_domain', 'company_phone')`;
     const origin = settings.find((row) => row.key === "public_domain")?.value || "";
+    if (!/^https?:\/\//i.test(origin.trim())) throw new Error("Set the public domain in Settings before sending this email. The icons are loaded from that address.");
     const letter = cdarsIntroLetter({
       leadName: data.name,
       company: await readCompanyName(sql),
-      terms: rates,
+      terms: sheet.rates,
+      rateNote: sheet.note,
       advisor,
       logo: settings.find((row) => row.key === "email_logo")?.value || null,
       portalUrl: origin,
@@ -3454,7 +3631,7 @@ export const sendLeadCdarsIntro = createServerFn({ method: "POST" })
       cc: data.cc,
       clientName: data.name,
       detail: letter.text,
-      adminDetail: ["CDARS introduction", ...rates.map((rate) => `${rate.months}-month ${rate.apy}`)].join("\n"),
+      adminDetail: ["CDARS introduction", ...sheet.rates.map((rate) => `${rate.months}-month ${rate.apy}`)].join("\n"),
       extraHtml: letter.html,
       subject: letter.subject,
       replyTo: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(advisor.email) ? advisor.email : advisor.mailbox,
@@ -4187,6 +4364,7 @@ export type IntroOpen = {
   invoiceMailStatus: string;
   paymentMailStatus: string;
   confirmationMailStatus: string;
+  process: string;
 };
 
 export const listIntroOpens = createServerFn({ method: "GET" }).handler(async () => {
@@ -4236,6 +4414,7 @@ export const trashIntroOpen = createServerFn({ method: "POST" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureOpenTrash(sql);
+    await revokeOpenLinks(sql, data.email);
     await sql`insert into open_trash (email) values (${data.email}) on conflict (email) do nothing`;
     return { ok: true as const };
   });
@@ -4266,13 +4445,32 @@ export const removeIntroOpen = createServerFn({ method: "POST" })
     const { getSql } = await import("@/lib/db");
     const sql = await getSql();
     await ensureOpenTrash(sql);
+    await revokeOpenLinks(sql, data.email);
     await sql`delete from notifications where audience = 'client' and step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth') and lower(recipient) = ${data.email}`;
     await sql`delete from open_trash where lower(email) = ${data.email}`;
     return { ok: true as const };
   });
 
+async function revokeOpenLinks(sql: Sql, email: string) {
+  const address = email.trim().toLowerCase();
+  if (!address) return;
+  const { deleteShortLinksForEmail } = await import("@/lib/mail.server");
+  await deleteShortLinksForEmail(sql, address);
+  await sql`delete from lead_invites where lower(email) = ${address}`;
+  await sql`alter table fundings add column if not exists invoice_token text not null default ''`;
+  await sql`
+    update fundings
+    set invoice_token = ''
+    where lower(email) = ${address}
+      and status <> 'payment_approved'
+      and coalesce(invoice_token, '') <> ''
+  `;
+}
+
 async function ensureOpenTrash(sql: Sql) {
   await sql`create table if not exists open_trash (email text primary key, created_at timestamptz not null default now())`;
+  const trashed = await sql<{ email: string }>`select email from open_trash`;
+  for (const row of trashed) await revokeOpenLinks(sql, row.email);
 }
 
 async function releaseOpen(sql: Sql, email: string) {
@@ -4310,6 +4508,7 @@ async function readIntroOpens(sql: Sql, trash: boolean, range?: { from?: string 
     invoice_mail_status: string | null;
     payment_mail_status: string | null;
     confirmation_mail_status: string | null;
+    process: string;
   }>`
     select * from (
       select distinct on (lower(n.recipient))
@@ -4433,10 +4632,20 @@ async function readIntroOpens(sql: Sql, trash: boolean, range?: { from?: string 
             and later.delivery = 'sent'
           order by later.created_at desc
           limit 1
-        ) as confirmation_mail_status
+        ) as confirmation_mail_status,
+        coalesce(deal.process, 'assisted') as process
       from notifications n
       left join crm_leads l on lower(l.email) = lower(n.recipient)
       left join advisors a on a.id = n.advisor_id
+      left join lateral (
+        select case when lead.process = 'portal' then 'portal' else 'assisted' end as process
+        from crm_leads lead
+        where lower(n.recipient) = any (
+          select trim(addr) from unnest(string_to_array(replace(lower(lead.email), ';', ','), ',')) as addr
+        )
+        order by lead.received_at desc
+        limit 1
+      ) deal on true
       where n.audience = 'client' and n.step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth') and n.delivery = 'sent'
         and (${trash}::boolean = (
           exists (select 1 from open_trash t where lower(t.email) = lower(n.recipient))
@@ -4479,6 +4688,7 @@ async function readIntroOpens(sql: Sql, trash: boolean, range?: { from?: string 
     invoiceMailStatus: row.invoice_mail_status || "",
     paymentMailStatus: row.payment_mail_status || "",
     confirmationMailStatus: row.confirmation_mail_status || "",
+    process: row.process === "portal" ? "portal" : "assisted",
   }));
 }
 
@@ -5423,6 +5633,104 @@ export const getSipTrunk = createServerFn({ method: "POST" })
     return { name: trunk.name, wss: trunk.wss, domain: trunk.domain, user: trunk.user, authUser: trunk.authUser, password: trunk.password, callerId: trunk.callerId };
   });
 
+const PHONE_SOCK = "/run/desk-phone/desk.sock";
+
+function askPhoneSwitch(payload: Record<string, unknown>) {
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    const socket = connect(PHONE_SOCK);
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error("The phone switch did not answer."));
+    }, 20000);
+    let data = "";
+    socket.on("error", () => {
+      clearTimeout(timer);
+      reject(new Error("The phone switch is not installed on this server."));
+    });
+    socket.on("connect", () => {
+      socket.end(JSON.stringify(payload));
+    });
+    socket.on("data", (chunk) => {
+      data += chunk;
+      if (data.length > 20000) {
+        socket.destroy();
+        clearTimeout(timer);
+        reject(new Error("The phone switch returned too much."));
+      }
+    });
+    socket.on("end", () => {
+      clearTimeout(timer);
+      try {
+        const parsed = JSON.parse(data || "{}") as Record<string, unknown>;
+        if (typeof parsed.error === "string" && parsed.error) reject(new Error(parsed.error));
+        else resolve(parsed);
+      } catch {
+        reject(new Error("The phone switch returned an unreadable answer."));
+      }
+    });
+  });
+}
+
+export const getPhoneSwitch = createServerFn({ method: "GET" }).handler(async () => {
+  await requireAdmin();
+  try {
+    return await askPhoneSwitch({ action: "status" });
+  } catch {
+    return { installed: false };
+  }
+});
+
+export const adoptDeskLine = createServerFn({ method: "POST" }).handler(async () => {
+  await requireAdmin();
+  const line = await askPhoneSwitch({ action: "desk-line" });
+  const wss = String(line.wss || "");
+  const domain = String(line.domain || "");
+  const user = String(line.user || "desk");
+  const password = String(line.password || "");
+  if (!wss || !domain || !password) throw new Error("This server has no desk phone line yet.");
+  const { getSql } = await import("@/lib/db");
+  const sql = await getSql();
+  const trunks = await loadSipTrunks(sql);
+  const current = trunks.find((trunk) => trunk.user === user && trunk.domain === domain);
+  const next = { id: current?.id || crypto.randomUUID(), name: current?.name || "Office", wss, domain, user, authUser: "", password, callerId: current?.callerId || "" };
+  const saved = current ? trunks.map((trunk) => (trunk.id === current.id ? next : trunk)) : [...trunks, next].slice(0, 12);
+  if (!current && trunks.length >= 12) throw new Error("Twelve external lines is the limit.");
+  await saveSetting(sql, "sip_trunks", JSON.stringify(saved));
+  return saved.map(publicTrunk);
+});
+
+export const saveCarrierTrunk = createServerFn({ method: "POST" })
+  .validator((input: { host?: string; user?: string; password?: string; authUser?: string; fromUser?: string; callerId?: string; transport?: string; port?: string; match?: string; qualify?: string; noRegister?: boolean }) => {
+    const host = (input.host || "").trim();
+    const user = (input.user || "").trim();
+    const authUser = (input.authUser || "").trim();
+    const fromUser = (input.fromUser || "").trim();
+    const callerId = (input.callerId || "").trim();
+    const transport = input.transport === "tls" ? "tls" : "udp";
+    const port = (input.port || "").trim();
+    const match = (input.match || "").trim();
+    const qualify = (input.qualify || "0").trim();
+    const noRegister = Boolean(input.noRegister);
+    const token = /^[A-Za-z0-9._+-]{1,64}$/;
+    const hostOk = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(host) || /^[0-9]+(\.[0-9]+){3}$/.test(host);
+    if (!hostOk) throw new Error("Enter the carrier SIP host.");
+    if (!noRegister && !token.test(user)) throw new Error("Enter the carrier SIP username.");
+    if (user && !token.test(user)) throw new Error("The SIP username may only use letters, numbers, and . _ + -.");
+    if (authUser && !token.test(authUser)) throw new Error("The authorization username may only use letters, numbers, and . _ + -.");
+    if (fromUser && !token.test(fromUser)) throw new Error("The From user may only use letters, numbers, and . _ + -.");
+    if (callerId && !/^\+?[0-9]{3,16}$/.test(callerId)) throw new Error("Caller ID must be digits, with an optional leading +.");
+    if (port && (!/^[0-9]+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) throw new Error("Port must be between 1 and 65535.");
+    if (match && !/^[A-Za-z0-9.:-]+$/.test(match)) throw new Error("The inbound match must be a hostname or IP address.");
+    if (!/^[0-9]+$/.test(qualify) || Number(qualify) > 3600) throw new Error("Qualify must be seconds from 0 to 3600.");
+    const password = input.password || "";
+    if (password && (password.includes(";") || password.includes("#") || password.length < 8 || password.length > 128)) throw new Error("The trunk password must be 8 to 128 characters, without ; or #.");
+    return { host, user, password, authUser, fromUser, callerId, transport, port, match, qualify, noRegister };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    return askPhoneSwitch({ action: "trunk", ...data });
+  });
+
 export const lookupInboundLead = createServerFn({ method: "POST" })
   .validator((input: { number?: string }) => ({ number: (input.number || "").replace(/\D/g, "").slice(-15) }))
   .handler(async ({ data }) => {
@@ -5691,7 +5999,7 @@ export const listFundings = createServerFn({ method: "GET" }).handler(async () =
            f.amount, f.frequency, f.term_label, f.status, f.advisor_id,
            a.name as advisor_name, a.phone as advisor_phone,
            (f.signed_at is not null) as signed,
-           f.signer_name,
+           coalesce(nullif(f.signer_name, ''), nullif(app.applicant_name, ''), '') as signer_name,
            to_char(f.signed_at at time zone 'UTC', 'YYYY-MM-DD') as signed_on,
            to_char(f.payment_approved_at at time zone 'UTC', 'YYYY-MM-DD') as confirmed_on,
            f.deposit_code, f.deposit_number, f.account_number, f.reference_number,
@@ -5701,6 +6009,12 @@ export const listFundings = createServerFn({ method: "GET" }).handler(async () =
     from fundings f
     join investment_types t on t.id = f.type_id
     left join advisors a on a.id = f.advisor_id
+    left join lateral (
+      select applicant_name from applications
+      where lower(email) = lower(f.email)
+      order by submitted_at desc
+      limit 1
+    ) app on true
     order by f.created_at desc
   `;
   return rows.map((row) => ({
@@ -6864,6 +7178,84 @@ export const saveInvoiceBilling = createServerFn({ method: "POST" })
     return { billing: data.billing };
   });
 
+const INVOICE_PRESET_KEY = "invoice_account_presets";
+
+function cleanInvoicePreset(input: Partial<InvoiceAccountPreset> | null | undefined): InvoiceAccountPreset | null {
+  if (!input) return null;
+  const text = (value: unknown) => String(value ?? "").trim().slice(0, 240);
+  const name = text(input.name).slice(0, 80);
+  const bankName = text(input.bankName);
+  const accountNumber = text(input.accountNumber);
+  if (!name || !bankName || !accountNumber) return null;
+  return {
+    id: text(input.id).slice(0, 80) || crypto.randomUUID(),
+    name,
+    brand: text(input.brand),
+    bankName,
+    accountName: text(input.accountName),
+    beneficiaryAddress: text(input.beneficiaryAddress),
+    accountNumber,
+    routingNumber: text(input.routingNumber),
+  };
+}
+
+async function readInvoicePresets(sql: Sql) {
+  const rows = await sql<{ value: string }>`select value from site_settings where key = ${INVOICE_PRESET_KEY}`;
+  if (!rows[0]) return [defaultInvoicePreset()];
+  try {
+    const parsed = JSON.parse(rows[0].value) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => cleanInvoicePreset(item)).filter((item): item is InvoiceAccountPreset => Boolean(item)).slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+
+async function writeInvoicePresets(sql: Sql, presets: InvoiceAccountPreset[]) {
+  const value = JSON.stringify(presets.slice(0, 30));
+  await sql`
+    insert into site_settings (key, value) values (${INVOICE_PRESET_KEY}, ${value})
+    on conflict (key) do update set value = excluded.value
+  `;
+}
+
+export const listInvoicePresets = createServerFn({ method: "GET" }).handler(async () => {
+  await requireAdmin();
+  const { getSql } = await import("@/lib/db");
+  return readInvoicePresets(await getSql());
+});
+
+export const saveInvoicePreset = createServerFn({ method: "POST" })
+  .validator((input: Partial<InvoiceAccountPreset>) => {
+    const preset = cleanInvoicePreset(input);
+    if (!preset) throw new Error("Enter a preset name, bank name, and account number.");
+    return preset;
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const current = await readInvoicePresets(sql);
+    const next = current.some((item) => item.id === data.id) ? current.map((item) => item.id === data.id ? data : item) : [...current, data];
+    await writeInvoicePresets(sql, next);
+    return next;
+  });
+
+export const deleteInvoicePreset = createServerFn({ method: "POST" })
+  .validator((input: { id?: string }) => {
+    const id = (input.id || "").trim();
+    if (!id) throw new Error("Choose a preset.");
+    return { id };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const next = (await readInvoicePresets(sql)).filter((item) => item.id !== data.id);
+    await writeInvoicePresets(sql, next);
+    return next;
+  });
+
 export const approveInvoice = createServerFn({ method: "POST" })
   .validator((input: { id: string; billing: InvoiceBilling; skipEmail?: boolean }) => {
     const billing = { ...input.billing };
@@ -6995,6 +7387,62 @@ export const listManualCdClients = createServerFn({ method: "GET" }).handler(asy
   }));
 });
 
+async function issueManualPortalLogin(sql: Sql, email: string, reset: boolean) {
+  await sql`alter table applications add column if not exists portal_password_pending text not null default ''`;
+  const fundings = await sql<{ signer_name: string; lead_name: string | null; phone: string }>`
+    select coalesce(nullif(f.signer_name, ''), '') as signer_name,
+           l.name as lead_name,
+           coalesce(nullif(f.contact_phone, ''), nullif(l.phone, ''), '') as phone
+    from fundings f
+    left join crm_leads l on lower(l.email) = lower(f.email)
+    where lower(f.email) = ${email} and f.status = 'payment_approved' and f.origin = 'existing'
+    order by f.created_at desc
+    limit 1
+  `;
+  if (!fundings[0]) throw new Error("This client has no manually added active CD.");
+  const name = (fundings[0].signer_name || fundings[0].lead_name || email).trim();
+  const existing = await sql<{ id: string; password_hash: string | null; pending: string }>`
+    select id, password_hash, coalesce(portal_password_pending, '') as pending
+    from applications where lower(email) = ${email} order by submitted_at desc limit 1
+  `;
+  if (existing[0]?.password_hash && !reset) {
+    return { id: existing[0].id, email, name, password: existing[0].pending || "", created: false };
+  }
+  const { hashPassword } = await import("@/lib/passwords.server");
+  const { EMPTY_FORM } = await import("@/lib/application-data");
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const password = Array.from(randomBytes(12), (byte) => alphabet[byte % alphabet.length]).join("");
+  const passwordHash = await hashPassword(password);
+  let id = existing[0]?.id || "";
+  if (id) {
+    await sql`
+      update applications
+      set status = 'approved', password_hash = ${passwordHash}, portal_password_pending = ${password}, applicant_name = coalesce(nullif(applicant_name, ''), ${name})
+      where id = ${id}
+    `;
+  } else {
+    const parts = name.split(/\s+/).filter(Boolean);
+    const firstName = parts[0] || name;
+    const surname = parts.slice(1).join(" ");
+    const { password: _password, confirmPassword: _confirm, ...base } = EMPTY_FORM;
+    void _password;
+    void _confirm;
+    const payload = { ...base, firstName, surname, email, phone: fundings[0].phone, process: "portal" as const, source: "desk-cd" };
+    id = crypto.randomUUID();
+    await sql`
+      insert into applications (id, status, applicant_name, email, account_type, currency, payload, password_hash, portal_password_pending)
+      values (${id}, ${"approved"}, ${name}, ${email}, ${"Individual"}, ${"USD"}, ${JSON.stringify(payload)}::jsonb, ${passwordHash}, ${password})
+    `;
+  }
+  await sql`
+    insert into investor_users (email, password_hash, application_id)
+    values (${email}, ${passwordHash}, ${id})
+    on conflict (email) do update
+    set password_hash = excluded.password_hash, application_id = excluded.application_id
+  `;
+  return { id, email, name, password, created: true };
+}
+
 export const createManualPortalLogin = createServerFn({ method: "POST" })
   .validator((input: { email: string }) => {
     const email = (input.email || "").trim().toLowerCase();
@@ -7004,56 +7452,8 @@ export const createManualPortalLogin = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireAdmin();
     const { getSql } = await import("@/lib/db");
-    const { hashPassword } = await import("@/lib/passwords.server");
-    const { EMPTY_FORM } = await import("@/lib/application-data");
     const sql = await getSql();
-    await sql`alter table applications add column if not exists portal_password_pending text not null default ''`;
-    const fundings = await sql<{ signer_name: string; lead_name: string | null; phone: string }>`
-      select coalesce(nullif(f.signer_name, ''), '') as signer_name,
-             l.name as lead_name,
-             coalesce(nullif(f.contact_phone, ''), nullif(l.phone, ''), '') as phone
-      from fundings f
-      left join crm_leads l on lower(l.email) = lower(f.email)
-      where lower(f.email) = ${data.email} and f.status = 'payment_approved' and f.origin = 'existing'
-      order by f.created_at desc
-      limit 1
-    `;
-    if (!fundings[0]) throw new Error("This client has no manually added active CD.");
-    const name = (fundings[0].signer_name || fundings[0].lead_name || data.email).trim();
-    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-    const password = Array.from(randomBytes(12), (byte) => alphabet[byte % alphabet.length]).join("");
-    const passwordHash = await hashPassword(password);
-    const existing = await sql<{ id: string }>`
-      select id from applications where lower(email) = ${data.email} order by submitted_at desc limit 1
-    `;
-    let id = existing[0]?.id || "";
-    if (id) {
-      await sql`
-        update applications
-        set status = 'approved', password_hash = ${passwordHash}, portal_password_pending = ${password}, applicant_name = coalesce(nullif(applicant_name, ''), ${name})
-        where id = ${id}
-      `;
-    } else {
-      const parts = name.split(/\s+/).filter(Boolean);
-      const firstName = parts[0] || name;
-      const surname = parts.slice(1).join(" ");
-      const { password: _password, confirmPassword: _confirm, ...base } = EMPTY_FORM;
-      void _password;
-      void _confirm;
-      const payload = { ...base, firstName, surname, email: data.email, phone: fundings[0].phone, process: "portal" as const, source: "desk-cd" };
-      id = crypto.randomUUID();
-      await sql`
-        insert into applications (id, status, applicant_name, email, account_type, currency, payload, password_hash, portal_password_pending)
-        values (${id}, ${"approved"}, ${name}, ${data.email}, ${"Individual"}, ${"USD"}, ${JSON.stringify(payload)}::jsonb, ${passwordHash}, ${password})
-      `;
-    }
-    await sql`
-      insert into investor_users (email, password_hash, application_id)
-      values (${data.email}, ${passwordHash}, ${id})
-      on conflict (email) do update
-      set password_hash = excluded.password_hash, application_id = excluded.application_id
-    `;
-    return { id, email: data.email, name, password };
+    return issueManualPortalLogin(sql, data.email, true);
   });
 
 export const sendManualPortalLogin = createServerFn({ method: "POST" })
@@ -7085,7 +7485,6 @@ export const sendManualPortalLogin = createServerFn({ method: "POST" })
       relatedId: row.id,
       subject: "Your investor portal sign-in",
     });
-    await sql`update applications set portal_password_pending = '' where id = ${row.id}`;
     return { ok: true as const, email: data.email };
   });
 

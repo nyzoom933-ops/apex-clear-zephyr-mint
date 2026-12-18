@@ -114,41 +114,103 @@ The first visit creates the desk login:
 
 Change that password immediately under desk settings. Then set **Public domain** to `https://yourdomain.com`, and enter the Resend key and the SMTP2GO key.
 
-## 9. Phone switch
+## 9. Phone switch (PJSIP)
 
-The desk phone registers to Asterisk on this same server. Asterisk answers the browser over a secure WebSocket and encrypts the audio with DTLS-SRTP. The carrier trunk, if you have one, stays in Asterisk. Its password is never saved in the desk.
+Asterisk runs on this same VPS. The desk phone uses PJSIP only (the old `chan_sip` module is not loaded). The browser connects with secure WebSocket (`wss`) and the audio is encrypted with DTLS-SRTP. The carrier trunk is a separate PJSIP endpoint. Its password is never saved in the desk.
 
-Point a DNS name at this server first, for example `sip.yourdomain.com`. Then, from the app directory:
+Use a 4 GB server if you can. A 2 GB server can run the site and one or two calls, but it is tight.
+
+### Install PJSIP
+
+Point a DNS A record at this server first, for example `sip.yourdomain.com`. Caddy must already be serving the site. Then, from the app directory:
 
 ```bash
+cd /var/www/app
 sudo bash deploy/asterisk/install.sh sip.yourdomain.com
 ```
 
-The command prints the WebSocket address, SIP domain, username `desk`, and the extension password. In the desk, open Phone → Hosted SIP line and paste those four values. Leave authorization username blank.
+The script installs Asterisk, the PJSIP desk line, and a small helper the desk uses afterward. SSH is not needed again for the trunk or the browser line.
 
-The line can register as soon as that is saved. Outside calls use the carrier trunk, which is separate from the browser login. On the server, with the password only in the environment:
+| File | What it is |
+|---|---|
+| `/etc/asterisk/pjsip.conf` | PJSIP transports and the `desk` WebRTC endpoint |
+| `/etc/asterisk/pjsip_trunk.conf` | Carrier trunk, included from `pjsip.conf`. Empty until you configure it |
+| `/etc/asterisk/http.conf` | Local WebSocket on `127.0.0.1:8088` |
+| `/etc/asterisk/rtp.conf` | Audio on UDP `10000–10100` |
+| `/etc/asterisk/extensions_desk.conf` | Desk dials out the trunk; inbound calls ring `desk` |
+| `/etc/asterisk/desk.secret` | Password for the `desk` extension. Root only |
+
+It also adds `sip.yourdomain.com` to the Caddyfile so `wss://sip.yourdomain.com/ws` is forwarded to Asterisk, and opens UDP `5060` and `10000:10100` in UFW. The WebSocket port is not public.
+
+The command prints the browser line. On the desk, open Phone and choose **Add this server’s phone line**. You can paste the printed values instead. Leave authorization username blank.
+
+- WebSocket address: `wss://sip.yourdomain.com/ws`
+- SIP domain: `sip.yourdomain.com`
+- SIP username: `desk`
+- SIP password: the value printed, also in `/etc/asterisk/desk.secret`
+
+The `desk` endpoint allows Opus, G.711 µ-law, and G.711 A-law, uses `webrtc=yes`, `media_encryption=dtls`, and keeps one registration (`max_contacts=1`). A second browser sign-in takes the line.
+
+### Check PJSIP over SSH
 
 ```bash
+systemctl status asterisk
+sudo asterisk -rx "core show version"
+sudo asterisk -rx "module show like res_pjsip"
+sudo asterisk -rx "pjsip show transports"
+sudo asterisk -rx "pjsip show endpoint desk"
+sudo asterisk -rx "pjsip show contacts"
+sudo asterisk -rx "http show status"
+```
+
+`systemctl` should say `active (running)`. `pjsip show transports` should list `transport-udp` on `0.0.0.0:5060` and `transport-ws` on `127.0.0.1:8088`. `pjsip show endpoint desk` should show the desk endpoint. After the browser signs in, `pjsip show contacts` shows that registration.
+
+If the unit is missing, the install script has not been run on this server. If the WebSocket module is not running:
+
+```bash
+sudo asterisk -rx "module show like websocket"
+sudo tail -n 50 /var/log/asterisk/messages
+```
+
+### Configure the line and the carrier trunk
+
+SSH is not used for this. Open the desk, go to Phone, and use **Phone switch on this server**.
+
+- **Add this server’s phone line** saves the browser line (`wss`, domain, username `desk`, and the extension password). Then press Connect.
+- **Save carrier trunk** writes the PJSIP trunk on this server and reloads it. The password stays in `/etc/asterisk/trunk.secret`. It is not shown again.
+
+The form has the same choices as the install script: authorization username, From user, caller ID, UDP or TLS, port, inbound match, qualify, and “do not register” for a carrier that authenticates this server by IP.
+
+The page shows whether Asterisk is running, whether the desk line is loaded, and whether the trunk is registered.
+
+The SSH script still works if you are already on the server:
+
+```bash
+cd /var/www/app
 sudo TRUNK_PASSWORD='the-carrier-password' bash deploy/asterisk/configure-trunk.sh \
   --host sip.carrier.example \
   --user trunkuser \
   --caller-id +18005551212
 ```
 
-That writes the PJSIP trunk: a UDP registration to the carrier, digest authentication, G.711 audio, NAT handling, and an inbound match that rings the desk. Add `--auth-user` when the carrier's authorization username differs from the SIP username. Add `--from-user` when the carrier expects a specific caller number in the From header. Add `--transport tls` for a trunk on port 5061. Add `--no-register` when the carrier authenticates by this server's IP instead of a password. The password stays in `/etc/asterisk/trunk.secret`. It is not saved in the desk.
+You do not need it after the install. Re-run `deploy/asterisk/install.sh` only when the phone-switch helper itself changes.
 
-Confirm the trunk with:
+Confirm from SSH only if you want to:
 
 ```bash
-sudo asterisk -rx "pjsip show registrations"
 sudo asterisk -rx "pjsip show endpoint trunk"
+sudo asterisk -rx "pjsip show registrations"
 ```
 
-A registered trunk shows `Registered`. Then a call from the desk dials out that trunk, and a call to the carrier number rings the browser.
+A registered trunk shows `Registered`. A call from the desk then dials out that trunk, and a call to the carrier number rings the browser.
 
-Audio uses UDP ports 10000–10100. The trunk uses UDP 5060. Both are opened on this server. The WebSocket itself is not public; Caddy terminates `wss://sip.yourdomain.com/ws` and forwards it locally. One browser at a time holds the extension. A second sign-in takes the line.
+Reload is done by the desk when you save. To reload by hand:
 
-Use a 4 GB server if you can. A 2 GB server can run the site and one or two calls, but it is tight.
+```bash
+sudo asterisk -rx "module reload res_pjsip.so"
+```
+
+Do not edit `/etc/asterisk/pjsip_trunk.conf` by hand. Save the trunk from the desk, or run `configure-trunk.sh` again. The install script will not overwrite an existing trunk file.
 
 ## Later updates
 

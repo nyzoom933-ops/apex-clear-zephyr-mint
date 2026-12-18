@@ -23,6 +23,32 @@ export function normalizeCdarsRates(input: { months: number; apy: string }[] | n
   });
 }
 
+export const CDARS_INTRO_NOTE = "Illustrative market benchmarks only — not rates offered or guaranteed. Actual rates, terms, minimums and availability must be confirmed.";
+
+export const DEFAULT_CDARS_INTRO_RATES: CdarsRate[] = [
+  { months: 6, apy: "5.60%" },
+  { months: 9, apy: "5.60%" },
+  { months: 12, apy: "6.00%" },
+  { months: 18, apy: "5.90%" },
+  { months: 24, apy: "6.00%" },
+];
+
+export function normalizeCdarsIntroRates(input: { months: number; apy: string }[] | null | undefined): CdarsRate[] {
+  const rows = Array.isArray(input) ? input : [];
+  const seen = new Set<number>();
+  const next: CdarsRate[] = [];
+  for (const item of rows) {
+    const months = Math.round(Number(item?.months));
+    if (!Number.isFinite(months) || months < 1 || months > 120 || seen.has(months)) continue;
+    const raw = String(item?.apy || "").replace(/\s*APY/i, "").trim();
+    if (!raw) continue;
+    seen.add(months);
+    next.push({ months, apy: raw.endsWith("%") ? raw : `${raw}%` });
+    if (next.length === 8) break;
+  }
+  return next.sort((a, b) => a.months - b.months);
+}
+
 export function cdarsRatesReady(rates: CdarsRate[]) {
   return CDARS_TERMS.every((months) => /^\d+(\.\d{1,3})?%$/.test(rates.find((rate) => rate.months === months)?.apy || ""));
 }

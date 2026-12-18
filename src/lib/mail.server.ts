@@ -93,6 +93,7 @@ async function notifyStep(sql, input) {
     copy: input.copy,
     trustCopy: styles.trust
   });
+  const clientMail = await applyShortLinks(sql, client.text, client.html, input.clientEmail);
   const deskDetail = input.adminDetail ?? (input.extraHtml ? "" : input.detail);
   const admin = renderStep(input.step, "admin", {
     name: input.clientName,
@@ -105,7 +106,7 @@ async function notifyStep(sql, input) {
   });
   const adminTo = (await readTelegram(sql)).chatId || "telegram";
   const messages = [
-    { audience: "client", recipient: input.clientEmail, mail: client, attachments: input.clientAttachments ?? [] },
+    { audience: "client", recipient: input.clientEmail, mail: { ...client, text: clientMail.text, html: clientMail.html }, attachments: input.clientAttachments ?? [] },
     ...input.skipAdmin ? [] : [{ audience: "admin", recipient: adminTo, mail: admin, attachments: input.attachments ?? [] }]
   ];
   await ensureMailColumn(sql);
@@ -171,7 +172,7 @@ async function readEmailLogo(sql) {
 }
 async function readMailConfig(sql) {
   const rows = await sql`
-    select key, value from site_settings where key in ('resend_api_key', 'mail_from', 'smtp2go_api_key', 'telegram_bot_token', 'telegram_chat_id', 'telegram_enabled', 'backup_schedule', 'mail_status_watch')
+    select key, value from site_settings where key in ('resend_api_key', 'mail_from', 'smtp2go_api_key', 'telegram_bot_token', 'telegram_chat_id', 'telegram_enabled', 'backup_schedule', 'mail_status_watch', 'shortio_api_key', 'shortio_domain')
   `;
   let key = env("RESEND_API_KEY") || "";
   let from = env("MAIL_FROM") || "";
@@ -181,6 +182,8 @@ async function readMailConfig(sql) {
   let telegramEnabled = true;
   let backupSchedule = true;
   let statusWatch = true;
+  let shortKey = env("SHORTIO_API_KEY") || "";
+  let shortDomain = env("SHORTIO_DOMAIN") || "";
   for (const row of rows) {
     if (row.key === "resend_api_key" && row.value.trim()) key = row.value.trim();
     if (row.key === "mail_from" && row.value.trim()) from = row.value.trim();
@@ -190,8 +193,10 @@ async function readMailConfig(sql) {
     if (row.key === "telegram_enabled") telegramEnabled = row.value !== "0";
     if (row.key === "backup_schedule") backupSchedule = row.value !== "0";
     if (row.key === "mail_status_watch") statusWatch = row.value !== "0";
+    if (row.key === "shortio_api_key" && row.value.trim()) shortKey = row.value.trim();
+    if (row.key === "shortio_domain" && row.value.trim()) shortDomain = row.value.trim();
   }
-  return { key, from, smtpKey, telegramToken, telegramChat, telegramEnabled, backupSchedule, statusWatch };
+  return { key, from, smtpKey, telegramToken, telegramChat, telegramEnabled, backupSchedule, statusWatch, shortKey, shortDomain };
 }
 async function readTelegram(sql) {
   const mail = await readMailConfig(sql);
@@ -210,7 +215,10 @@ async function mailSetupView(sql) {
     telegramChat: mail.telegramChat,
     telegramEnabled: mail.telegramEnabled,
     backupSchedule: mail.backupSchedule,
-    statusWatch: mail.statusWatch
+    statusWatch: mail.statusWatch,
+    hasShortKey: Boolean(mail.shortKey),
+    shortKeyHint: mail.shortKey ? `\u2026${mail.shortKey.slice(-4)}` : "",
+    shortDomain: mail.shortDomain,
   };
 }
 function cleanTelegramToken(value) {
@@ -405,9 +413,168 @@ async function deliverSmtp2go(to, subject, text, html, apiKey, from, replyTo, re
     return { delivery: "failed", messageId: "", provider: "smtp2go", error: caught instanceof Error && caught.message ? caught.message : "SMTP2GO did not respond." };
   }
 }
+function cleanShortDomain(value: string) {
+  const domain = value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/\.$/, "");
+  if (!domain) return "";
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(domain)) throw new Error("Enter the branded domain from Short.io, such as links.yourbank.com.");
+  if (/(^|\.)((bit\.ly)|(tinyurl\.com)|(short\.io)|(short\.gy)|(t\.co)|(goo\.gl))$/.test(domain)) throw new Error("Use your own domain. Shared shorteners are more likely to be treated as spam.");
+  return domain;
+}
+
+function cleanShortKey(value: string) {
+  const key = value.trim();
+  if (!key) return "";
+  if (!/^[A-Za-z0-9._-]{8,200}$/.test(key)) throw new Error("Paste the secret key from Short.io.");
+  return key;
+}
+
+function linkHost(value: string) {
+  try {
+    return new URL(value).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function shouldShorten(url: string, domain: string, origin: string) {
+  const host = linkHost(url);
+  if (!host || host === domain.toLowerCase()) return false;
+  if (/\.(png|jpe?g|gif|webp|svg|ico)(\?|$)/i.test(url) || /email-logo|\/email\//i.test(url)) return false;
+  const ours = origin ? linkHost(origin) : "";
+  if (ours && host === ours) return true;
+  return /\/(application|portal|invoice|call|onboarding|reset-password)(\/|\?|$)/i.test(url);
+}
+
+async function ensureShortLinks(sql) {
+  await sql`create table if not exists short_links (original text primary key, short_url text not null)`;
+  await sql`alter table short_links add column if not exists email text not null default ''`;
+  await sql`alter table short_links add column if not exists link_id text not null default ''`;
+}
+
+async function shortIoLink(key: string, domain: string, original: string, cached: { url: string; id: string } | null) {
+  if (cached?.url) return cached;
+  const response = await fetch("https://api.short.io/links", {
+    method: "POST",
+    headers: { Authorization: key, "Content-Type": "application/json", accept: "application/json" },
+    signal: AbortSignal.timeout(8000),
+    body: JSON.stringify({ domain, originalURL: original, allowDuplicates: false }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  const link = String(payload.secureShortURL || payload.shortURL || "");
+  if (!/^https:\/\//i.test(link) || linkHost(link) !== domain.toLowerCase()) return null;
+  return { url: link, id: String(payload.idString || payload.id || "") };
+}
+
+async function deleteShortIo(key: string, domain: string, row: { short_url: string; link_id: string }) {
+  let id = row.link_id || "";
+  if (!id && row.short_url && domain) {
+    let path = "";
+    try {
+      path = new URL(row.short_url).pathname.replace(/^\//, "");
+    } catch {
+      path = "";
+    }
+    if (!path) return false;
+    const info = await fetch(`https://api.short.io/links/expand?domain=${encodeURIComponent(domain)}&path=${encodeURIComponent(path)}`, {
+      headers: { Authorization: key, accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (info.status === 404) return true;
+    const payload = await info.json().catch(() => ({}));
+    id = String(payload.idString || payload.id || "");
+  }
+  if (!id) return false;
+  const response = await fetch(`https://api.short.io/links/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { Authorization: key, accept: "application/json" },
+    signal: AbortSignal.timeout(8000),
+  });
+  return response.ok || response.status === 404;
+}
+
+export async function deleteShortLinksForEmail(sql, email: string) {
+  const address = email.trim().toLowerCase();
+  if (!address) return;
+  await ensureShortLinks(sql);
+  const mail = await readMailConfig(sql);
+  const invites = await sql<{ token: string }>`select token from lead_invites where lower(email) = ${address}`;
+  await sql`alter table fundings add column if not exists invoice_token text not null default ''`;
+  const fundings = await sql<{ invoice_token: string }>`select invoice_token from fundings where lower(email) = ${address} and status <> 'payment_approved' and coalesce(invoice_token, '') <> ''`;
+  const tokens = [...invites.map((row) => row.token), ...fundings.map((row) => row.invoice_token)].filter(Boolean);
+  const saved = await sql<{ original: string; short_url: string; link_id: string; email: string }>`select original, short_url, coalesce(link_id, '') as link_id, coalesce(email, '') as email from short_links`;
+  const rows = saved.filter((row) => {
+    if (tokens.some((token) => token && (row.original.includes(token) || row.short_url.includes(token)))) return true;
+    return (row.email || "").toLowerCase() === address && /\/(application|onboarding|call)(\/|\?|$)/i.test(row.original);
+  });
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.original)) continue;
+    seen.add(row.original);
+    if (mail.shortKey) {
+      try {
+        const removed = await deleteShortIo(mail.shortKey, mail.shortDomain, row);
+        if (!removed) continue;
+      } catch {
+        continue;
+      }
+    }
+    await sql`delete from short_links where original = ${row.original}`;
+  }
+}
+
+async function applyShortLinks(sql, text: string, html: string, email = "") {
+  const mail = await readMailConfig(sql);
+  if (!mail.shortKey || !mail.shortDomain) return { text, html };
+  const origin = await portalOrigin(sql);
+  const found = new Set<string>();
+  for (const match of html.matchAll(/href="(https?:\/\/[^"]+)"/gi)) found.add(match[1]);
+  for (const match of `${text}\n${html}`.matchAll(/https?:\/\/[^\s"'<>]+/gi)) found.add(match[0].replace(/[),.;]+$/, ""));
+  const urls = [...found].filter((url) => shouldShorten(url, mail.shortDomain, origin));
+  if (!urls.length) return { text, html };
+  await ensureShortLinks(sql);
+  const saved = await sql<{ original: string; short_url: string; link_id: string }>`select original, short_url, coalesce(link_id, '') as link_id from short_links`;
+  const wanted = new Set(urls);
+  const known = new Map(saved.filter((row) => wanted.has(row.original)).map((row) => [row.original, { url: row.short_url, id: row.link_id || "" }]));
+  const map = new Map<string, string>();
+  const address = email.trim().toLowerCase();
+  for (const url of urls) {
+    try {
+      const short = await shortIoLink(mail.shortKey, mail.shortDomain, url, known.get(url) || null);
+      if (!short?.url) continue;
+      map.set(url, short.url);
+      await sql`
+        insert into short_links (original, short_url, email, link_id)
+        values (${url}, ${short.url}, ${address}, ${short.id || known.get(url)?.id || ""})
+        on conflict (original) do update set
+          short_url = excluded.short_url,
+          link_id = case when excluded.link_id <> '' then excluded.link_id else short_links.link_id end,
+          email = case when short_links.email = '' then excluded.email else short_links.email end
+      `;
+    } catch {
+      continue;
+    }
+  }
+  if (!map.size) return { text, html };
+  const sources: string[] = [];
+  let nextHtml = html.replace(/\bsrc="[^"]*"/gi, (match) => {
+    sources.push(match);
+    return `src="__SRC_${sources.length - 1}__"`;
+  });
+  nextHtml = nextHtml.replace(/href="(https?:\/\/[^"]+)"/gi, (full, url) => map.has(url) ? `href="${map.get(url)}"` : full);
+  let nextText = text;
+  const ordered = [...map.entries()].sort((a, b) => b[0].length - a[0].length);
+  for (const [from, to] of ordered) {
+    nextHtml = nextHtml.split(from).join(to);
+    nextText = nextText.split(from).join(to);
+  }
+  nextHtml = nextHtml.replace(/src="__SRC_(\d+)__"/g, (_full, index) => sources[Number(index)] || "");
+  return { text: nextText, html: nextHtml };
+}
+
 async function sendFromMailbox(sql, input) {
   const mail = await readMailConfig(sql);
-  return deliverSmtp2go(input.to, input.subject, input.text, input.html, mail.smtpKey, input.fromAddress, input.replyTo, input.replyName, input.attachments || [], input.cc || []);
+  const shortened = await applyShortLinks(sql, input.text || "", input.html || "", String(input.to || "").split(/[,;]/)[0] || "");
+  return deliverSmtp2go(input.to, input.subject, shortened.text, shortened.html, mail.smtpKey, input.fromAddress, input.replyTo, input.replyName, input.attachments || [], input.cc || []);
 }
 function emailLogoFile(logo) {
   const match = logo?.trim().match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([a-zA-Z0-9+/=\s]+)$/i);
@@ -527,6 +694,10 @@ async function searchSentMail(apiKey, emailIds, flag) {
   return { ok: false, emails: [], lastError };
 }
 async function syncResendStatuses(sql, options) {
+  const globalRef = globalThis as typeof globalThis & { __mailStatusRunning?: boolean };
+  if (globalRef.__mailStatusRunning) return { updated: 0, opened: 0, checked: 0, changes: [] as { recipient: string; subject: string; status: string }[] };
+  globalRef.__mailStatusRunning = true;
+  try {
   const mail = await readMailConfig(sql);
   const quiet = Boolean(options?.quiet);
   await ensureMailColumn(sql);
@@ -588,14 +759,20 @@ async function syncResendStatuses(sql, options) {
           bestByLetter.set(activityKey(address, subject), keep(bestByLetter.get(activityKey(address, subject)) || "", next));
         }
       }
+      const claimedLetter = new Set<string>();
       for (const row of smtpRows) {
+        const keys = eventAddresses({ recipient: row.recipient }).map((address) => activityKey(address, row.subject));
         const byId = bestById.get(String(row.resend_id || "").trim().toLowerCase()) || "";
-        const byLetter = eventAddresses({ recipient: row.recipient }).map((address) => bestByLetter.get(activityKey(address, row.subject)) || "").sort((a, b) => (STATUS_RANK[b] || 0) - (STATUS_RANK[a] || 0))[0] || "";
+        const byLetter = keys.map((key) => claimedLetter.has(key) ? "" : bestByLetter.get(key) || "").sort((a, b) => (STATUS_RANK[b] || 0) - (STATUS_RANK[a] || 0))[0] || "";
         const status = byId || byLetter;
+        if (status) keys.forEach((key) => claimedLetter.add(key));
         if (!status || (STATUS_RANK[status] || 0) <= (STATUS_RANK[row.mail_status] || 0)) continue;
         await sql`update notifications set mail_status = ${status}, status_at = now() where id = ${row.id}`;
         updated += 1;
         if (status === "opened" || status === "clicked") opened += 1;
+        const noticeKey = `${status}|${String(row.recipient).trim().toLowerCase()}|${String(row.subject).trim().toLowerCase()}`;
+        if (claimedLetter.has(`notice:${noticeKey}`)) continue;
+        claimedLetter.add(`notice:${noticeKey}`);
         changes.push({ recipient: row.recipient, subject: row.subject, status });
       }
     }
@@ -628,6 +805,9 @@ async function syncResendStatuses(sql, options) {
     if (notice.delivery !== "sent") console.error("[mail] Status notice was not sent to Telegram:", notice.error || notice.delivery);
   }
   return { updated, opened, checked: rows.length, changes };
+  } finally {
+    globalRef.__mailStatusRunning = false;
+  }
 }
 
 export async function readPortalOrigin(sql: Sql) {
@@ -639,7 +819,6 @@ function ensureMailStatusSchedule() {
   if (globalRef.__mailStatusTimer) return;
   const run = async () => {
     if (globalRef.__mailStatusRunning) return;
-    globalRef.__mailStatusRunning = true;
     try {
       const { getSql } = await import("@/lib/db");
       const sql = await getSql();
@@ -649,8 +828,6 @@ function ensureMailStatusSchedule() {
       if (!result.changes.length) return;
     } catch (error) {
       console.error("[mail] Status check failed:", error);
-    } finally {
-      globalRef.__mailStatusRunning = false;
     }
   };
   globalRef.__mailStatusTimer = setInterval(() => void run(), 5 * 60 * 1000);
@@ -667,6 +844,8 @@ export {
   cleanMailFrom,
   cleanTelegramToken,
   cleanTelegramChat,
+  cleanShortKey,
+  cleanShortDomain,
   sendTelegramNotice,
   sendTelegramBackup,
   lookupTelegramChats,

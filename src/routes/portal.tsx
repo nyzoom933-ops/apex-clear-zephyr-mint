@@ -954,7 +954,7 @@ function CelebrationBanners({ holdings, onActive }: { holdings: FundingPosition[
   }, []);
 
   if (!hidden) return null;
-  const fresh = holdings.filter((position) => !hidden.includes(position.id));
+  const fresh = holdings.filter((position) => position.origin !== "existing" && !hidden.includes(position.id));
   if (fresh.length === 0) return null;
 
   function dismiss(id: string) {
@@ -1332,7 +1332,7 @@ function PromoBanner({ onAdd }: { onAdd: () => void }) {
           {panes.map((pane) => (
             <div key={pane.term.id} className="rounded-lg border border-border bg-white/85 px-3 py-3">
               <p className="text-sm font-semibold text-primary">{pane.term.months}-month</p>
-              <p className="text-xs text-fg">{pane.term.apy.includes("APY") ? pane.term.apy : `${pane.term.apy} APY`} base</p>
+              <p className="mt-1 text-xl font-semibold text-primary">{pane.term.apy.includes("APY") ? pane.term.apy : `${pane.term.apy} APY`} <span className="text-sm font-normal text-fg">base</span></p>
               <ul className="mt-2 divide-y divide-border text-sm">
                 {pane.tiers.map((tier) => (
                   <li key={tier.id} className="flex items-center justify-between gap-2 py-1.5">

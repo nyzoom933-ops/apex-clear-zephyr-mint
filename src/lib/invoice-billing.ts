@@ -28,6 +28,55 @@ export const DEFAULT_INVOICE_BILLING: InvoiceBilling = {
   fdic: "27471",
 };
 
+export type InvoiceAccountPreset = {
+  id: string;
+  name: string;
+  brand: string;
+  bankName: string;
+  accountName: string;
+  beneficiaryAddress: string;
+  accountNumber: string;
+  routingNumber: string;
+};
+
+export function defaultInvoicePreset(): InvoiceAccountPreset {
+  return {
+    id: "amex",
+    name: "American Express",
+    brand: DEFAULT_INVOICE_BILLING.brand,
+    bankName: DEFAULT_INVOICE_BILLING.bankName,
+    accountName: DEFAULT_INVOICE_BILLING.accountName,
+    beneficiaryAddress: DEFAULT_INVOICE_BILLING.beneficiaryAddress,
+    accountNumber: DEFAULT_INVOICE_BILLING.accountNumber,
+    routingNumber: DEFAULT_INVOICE_BILLING.routingNumber,
+  };
+}
+
+export function applyInvoicePreset(billing: InvoiceBilling, preset: InvoiceAccountPreset): InvoiceBilling {
+  return {
+    ...billing,
+    brand: preset.brand,
+    bankName: preset.bankName,
+    accountName: preset.accountName,
+    beneficiaryAddress: preset.beneficiaryAddress,
+    accountNumber: preset.accountNumber,
+    routingNumber: preset.routingNumber,
+  };
+}
+
+export function presetFromBilling(name: string, billing: InvoiceBilling, id = ""): InvoiceAccountPreset {
+  return {
+    id: id || crypto.randomUUID(),
+    name: name.trim(),
+    brand: billing.brand.trim(),
+    bankName: billing.bankName.trim(),
+    accountName: billing.accountName.trim(),
+    beneficiaryAddress: billing.beneficiaryAddress.trim(),
+    accountNumber: billing.accountNumber.trim(),
+    routingNumber: billing.routingNumber.trim(),
+  };
+}
+
 export function invoiceCrn(name: string, reference: string) {
   const clean = reference.replace(/[^A-Za-z0-9]/g, "");
   if (clean) return clean.slice(0, 16).toUpperCase();
