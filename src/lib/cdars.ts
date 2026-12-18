@@ -23,7 +23,14 @@ export function normalizeCdarsRates(input: { months: number; apy: string }[] | n
   });
 }
 
-export const CDARS_INTRO_NOTE = "Illustrative market benchmarks only — not rates offered or guaranteed. Actual rates, terms, minimums and availability must be confirmed.";
+export const CDARS_INTRO_NOTE = "Rates are effective as of December 15, 2026, and are subject to change without notice. Minimum deposit and applicable account requirements apply. Please contact our office to confirm current availability and discuss available terms.";
+const PREVIOUS_CDARS_INTRO_NOTE = "Illustrative market benchmarks only — not rates offered or guaranteed. Actual rates, terms, minimums and availability must be confirmed.";
+
+export function cdarsIntroNote(value: string | null | undefined) {
+  const note = String(value || "").trim();
+  if (!note || note === PREVIOUS_CDARS_INTRO_NOTE) return CDARS_INTRO_NOTE;
+  return note;
+}
 
 export const DEFAULT_CDARS_INTRO_RATES: CdarsRate[] = [
   { months: 6, apy: "5.60%" },

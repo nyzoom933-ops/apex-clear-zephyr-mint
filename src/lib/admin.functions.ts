@@ -9,7 +9,7 @@ import type { MailFile, MailStep } from "@/lib/mail.server";
 import type { LeadCopy, ApplicationCopy } from "@/lib/email-templates";
 import { normalizeEmailStyle, normalizeEmailFont, normalizeEmailHex, normalizeEmailColors, normalizeTrustBlocks, EMAIL_COLOR_FIELDS, type EmailColors } from "@/lib/email-templates";
 import { dollarInputError, formatBonus, matchTier, parseDollarAmount, PROMO_MINIMUM, promoMonths, type PromoOffer, type PromoTier } from "@/lib/promo";
-import { cdarsAmountError, cdarsRatesReady, CDARS_INTRO_NOTE, CDARS_TERMS, DEFAULT_CDARS_INTRO_RATES, normalizeCdarsIntroRates, normalizeCdarsRates, type CdarsRate } from "@/lib/cdars";
+import { cdarsAmountError, cdarsRatesReady, cdarsIntroNote, CDARS_INTRO_NOTE, CDARS_TERMS, DEFAULT_CDARS_INTRO_RATES, normalizeCdarsIntroRates, normalizeCdarsRates, type CdarsRate } from "@/lib/cdars";
 import { resolveInvoiceBilling, defaultInvoicePreset, type InvoiceAccountPreset, type InvoiceBilling } from "@/lib/invoice-billing";
 
 export type ApplicationPayload = Omit<FormState, "password" | "confirmPassword">;
@@ -3498,7 +3498,7 @@ async function readCdarsIntroSheet(sql: Sql) {
   try {
     const parsed = JSON.parse(rows[0].value) as { note?: string; rates?: { months: number; apy: string }[] };
     return {
-      note: String(parsed.note || CDARS_INTRO_NOTE).trim().slice(0, 400) || CDARS_INTRO_NOTE,
+      note: cdarsIntroNote(parsed.note).slice(0, 400),
       rates: normalizeCdarsIntroRates(parsed.rates),
     };
   } catch {

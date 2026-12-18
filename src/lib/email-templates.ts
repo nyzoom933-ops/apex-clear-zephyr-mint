@@ -912,6 +912,17 @@ function companyHelp(phone?: string) {
   return number ? `please call:<br>${phoneLink(number)}` : "please contact the main office.";
 }
 
+function introHelp(phone?: string) {
+  const number = phone?.trim() || "";
+  if (!number) return "please contact the main office.";
+  const digits = number.replace(/[^\d+]/g, "");
+  const label = escapeHtml(number);
+  const link = digits
+    ? `<a href="${escapeHtml(`tel:${digits}`)}" style="color:#ffffff !important; text-decoration:underline; font-weight:700; font-size:18px; line-height:26px;"><span style="color:#ffffff !important; font-size:18px;">${label}</span></a>`
+    : `<strong style="color:#ffffff; font-size:18px;">${label}</strong>`;
+  return `please call:<br>${link}`;
+}
+
 export type LeadCopy = {
   subject: string;
   headline: string;
@@ -2612,7 +2623,6 @@ export function cdarsIntroLetter(input: {
     ? `<img src="${logo}" alt="${escapeHtml(company)}" height="32" style="display:block;height:32px;width:auto;border:0;">`
     : `<span style="font-family:Arial, Helvetica, sans-serif; font-size:26px; font-weight:700; letter-spacing:1px; color:#ffffff;">${escapeHtml(company)}</span>`;
   const sign = advisorSignature(input.advisor, company, { closing: "Sincerely" });
-  const help = companyHelp(input.companyPhone);
   const shown = (term: { apy: string }) => term.apy.replace(/\s*APY/i, "").replace(/%/g, "");
   const rows = terms.map((term, index) => `<tr><td style="padding:11px 16px; font-size:16px; color:#12315c; background:${index % 2 ? "#e7f0fa" : "#f4f8fc"};">${term.months} Months</td><td style="padding:11px 16px; font-size:16px; font-weight:700; color:#12315c; text-align:right; background:${index % 2 ? "#e7f0fa" : "#f4f8fc"};">${escapeHtml(shown(term))}%</td></tr>`).join("");
   const table = terms.length
@@ -2631,10 +2641,12 @@ export function cdarsIntroLetter(input: {
   const cards = advantages.map(([file, title, copy]) => `<td width="25%" valign="top" align="center" style="border:1px solid #d5e2ef; border-radius:8px; padding:10px 8px 8px 8px; font-family:Arial, Helvetica, sans-serif; text-align:center;"><img src="${icon(file)}" alt="" width="40" height="40" style="display:block;width:40px;height:40px;border:0;margin:0 auto;"><p style="margin:6px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:16px; font-weight:700; color:#12315c; text-align:center;">${title}</p><p style="margin:4px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:15px; font-weight:400; color:#3d4d5c; text-align:center;">${copy}</p></td>`).join("");
   const text = [
     `Dear ${name},`,
-    `Through our participation in the CDARS program, ${company} can provide access to a network of participating banks, potentially offering expanded FDIC insurance coverage for eligible deposits.`,
+    `Through our participation in the CDARS® program, we provide access to a network of participating financial institutions, offering competitive CD opportunities and expanded FDIC insurance coverage on qualifying deposits.`,
     ...advantages.map(([, title, copy]) => `${title}. ${copy}`),
     ...terms.map((term) => `${term.months} months: ${shown(term)}% APY`),
     terms.length ? note : "",
+    "Have a CD approaching maturity? Looking to maximize returns on existing deposits?",
+    "Our team can help you explore available terms and competitive deposit opportunities.",
     "Reply to this email or call us for current rates and availability.",
     sign.text,
   ].filter(Boolean).join("\n\n");
@@ -2651,7 +2663,7 @@ export function cdarsIntroLetter(input: {
         <p style="margin:8px 0 0 0; font-size:18px; line-height:24px; font-style:italic; color:#12315c;">More opportunities. One banking relationship.</p>
         <div style="width:72px; height:2px; margin:10px auto 0 auto; background:#c4a35a; font-size:0; line-height:0;">&nbsp;</div>
         <p style="margin:16px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140;">Dear ${escapeHtml(name)},</p>
-        <p style="margin:10px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140;">Through our participation in the <strong>CDARS</strong> program, we can provide access to a network of participating financial institutions, potentially offering expanded FDIC insurance coverage for eligible deposits.</p>
+        <p style="margin:10px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140;">Through our participation in the <strong>CDARS</strong>® program, we provide access to a network of participating financial institutions, offering competitive CD opportunities and expanded FDIC insurance coverage on qualifying deposits.</p>
         ${table}
       </td></tr>
       <tr><td align="center" style="padding:18px 28px 6px 28px;">
@@ -2665,10 +2677,12 @@ export function cdarsIntroLetter(input: {
         <table role="presentation" width="100%" cellspacing="8" cellpadding="0" border="0" style="border-collapse:separate; border-spacing:8px;"><tr>${cards}</tr></table>
       </td></tr>
       <tr><td align="center" style="background:#12315c; padding:22px 28px; color:#ffffff;">
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#ffffff;">Have a CD approaching maturity? Looking to maximize returns on existing deposits?</p>
+        <p style="margin:8px 0 16px 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#ffffff;">Our team can help you explore available terms and competitive deposit opportunities.</p>
         <p style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:22px; letter-spacing:0.6px; color:#ffffff;">LET’S EXPLORE YOUR OPTIONS</p>
         <p style="margin:6px 0 0 0; font-size:16px; font-style:italic; color:#ffffff;">Contact our team for current rates and availability.</p>
         <div style="width:88px; height:2px; margin:10px auto; background:#c4a35a; font-size:0; line-height:0;">&nbsp;</div>
-        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:21px; color:#ffffff;">${help}</p>
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#ffffff;">${introHelp(input.companyPhone)}</p>
       </td></tr>
       <tr><td style="padding:16px 28px 8px 28px; font-family:Arial, Helvetica, sans-serif;">
         <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">CDARS is a registered service mark of IntraFi Network LLC. Deposits placed through CDARS are subject to program terms and conditions. FDIC insurance coverage is subject to applicable ownership limits, aggregation rules, and other requirements. Deposits at the same FDIC-insured institution in the same ownership category are aggregated for insurance purposes.</p>
