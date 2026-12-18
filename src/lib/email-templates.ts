@@ -2662,8 +2662,10 @@ export function cdarsIntroLetter(input: {
         <h1 style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:32px; line-height:36px; letter-spacing:0.4px; color:#12315c;">COMPETITIVE CD RATES</h1>
         <p style="margin:8px 0 0 0; font-size:18px; line-height:24px; font-style:italic; color:#12315c;">More opportunities. One banking relationship.</p>
         <div style="width:72px; height:2px; margin:10px auto 0 auto; background:#c4a35a; font-size:0; line-height:0;">&nbsp;</div>
-        <p style="margin:16px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140;">Dear ${escapeHtml(name)},</p>
-        <p style="margin:10px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140;">Through our participation in the <strong>CDARS</strong>® program, we provide access to a network of participating financial institutions, offering competitive CD opportunities and expanded FDIC insurance coverage on qualifying deposits.</p>
+      </td></tr>
+      <tr><td align="left" style="padding:16px 32px 8px 32px; text-align:left;">
+        <p style="margin:0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140; text-align:left;">Dear ${escapeHtml(name)},</p>
+        <p style="margin:10px 0 0 0; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:22px; color:#243140; text-align:left;">Through our participation in the <strong>CDARS</strong>® program, we provide access to a network of participating financial institutions, offering competitive CD opportunities and expanded FDIC insurance coverage on qualifying deposits.</p>
         ${table}
       </td></tr>
       <tr><td align="center" style="padding:18px 28px 6px 28px;">
