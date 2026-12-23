@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, ArrowLeftRight, BadgeCheck, Building2, Check, ChevronDown, CircleDollarSign, Contact, FileText, GitBranch, Image, Inbox, Landmark, LayoutDashboard, Mail, MailOpen, Mails, Menu, Palette, Percent, Phone, Receipt, Send, Settings, SlidersHorizontal, UserRound, Users, X } from "lucide-react";
 import { headerActionClass, SiteHeader, useBrand } from "@/components/site-header";
-import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, DEFAULT_TRUST_BLOCKS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, makePromoCode, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter } from "@/lib/email-templates";
+import { applicationApprovedDefaults, applicationLetter, applyEmailStyle, accountReadyLetter, cdarsIntroLetter, cdarsLetter, cdUpdateLetter, defaultApplicationCopy, defaultExclusiveCopy, defaultExtensionCopy, defaultFollowupCopy, defaultHtrCopy, defaultLeadCopy, defaultPromoReminderCopy, EMAIL_STYLES, EMAIL_FONTS, EMAIL_COLOR_FIELDS, DEFAULT_EMAIL_COLORS, DEFAULT_TRUST_BLOCKS, ADVISOR_MAIL_STEPS, exclusiveLetter, extensionLetter, followupLetter, htrLetter, leadLetter, mailStepLabel, makePromoCode, promoReminderLetter, renderStep, templateCatalog, advisorNoteLetter, yearEndLetter } from "@/lib/email-templates";
 import { DeskPhone, PhoneProvider, usePhone } from "@/components/desk-phone";
 import { wealthIntroLetter } from "@/lib/wealth-letter";
 import {
@@ -40,6 +40,7 @@ import {
   exportCrmLeads,
   listCallRequests,
   listIntroOpens,
+  sendYearEndToOpens,
   downloadOpensReport,
   listTrashOpens,
   trashIntroOpen,
@@ -54,6 +55,9 @@ import {
   listFundings,
   listNotifications,
   syncMailStatuses,
+  getLeadLetterMenu,
+  setLeadLetterMenu,
+  renameLeadLetter,
   saveAdvisor,
   saveCdTerms,
   saveCrmLead,
@@ -102,6 +106,7 @@ import {
   sendLeadHtr,
   sendLeadFollowup,
   sendLeadPromoReminder,
+  sendLeadYearEnd,
   sendLeadAccountReady,
   applicationAccountTerms,
   sendLeadApplication,
@@ -341,7 +346,7 @@ function Cabinet({
               kind: "promo"
             });
             setTab("leads");
-          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "phone" ? <DeskPhone /> : tab === "inbox" ? <InboxPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "leads" ? <LeadsPanel focus={emailFocus} lockedAdvisorId={advisorDesk ? actor.advisorId : ""} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel locked={advisorDesk} /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-presets" ? <InvoicePresetsSettings /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div></PhoneProvider>;
+          }} /> : tab === "clients" ? <ClientsPanel rows={clients} onRefresh={() => refresh()} onStatus={(id, status, silent) => updateStatus(id, status, silent)} onMailed={noteApproval} onRemove={id => void removeApplication(id)} /> : tab === "investments" ? <RatesAndPromo /> : tab === "brokered" ? <BrokeredOffersPanel /> : tab === "funding" ? <FundingDesk /> : tab === "active" ? <ActiveCdsDesk /> : tab === "invoices" ? <InvoicesDesk /> : tab === "transactions" ? <TransactionsDesk /> : tab === "advisors" ? <AdvisorsPanel /> : tab === "phone" ? <DeskPhone /> : tab === "inbox" ? <InboxPanel lockedAdvisorId={advisorDesk ? actor.advisorId : ""} /> : tab === "leads" ? <LeadsPanel focus={emailFocus} lockedAdvisorId={advisorDesk ? actor.advisorId : ""} onFocusUsed={() => setEmailFocus(null)} /> : tab === "mail-status" ? <MailStatusPanel /> : tab === "sent" ? <SentMailPanel locked={advisorDesk} /> : tab === "emails" ? <EmailsPanel /> : tab === "settings-lead-emails" ? <LeadLetterSettings /> : tab === "settings-presets" ? <InvoicePresetsSettings /> : tab === "settings-logos" ? <SettingsPanel section="logos" /> : tab === "settings-appearance" ? <SettingsPanel section="appearance" /> : tab === "settings-misc" ? <SettingsPanel section="misc" /> : <SettingsPanel section="general" />}</div></div></div></PhoneProvider>;
 }
 function LetterPreview({
   html,
@@ -2384,6 +2389,29 @@ function rememberAdvisor(id) {
   }
 }
 
+const LEAD_LETTERS = [
+  ["rates", "Rates introduction"],
+  ["exclusive", "Promo rates 250+"],
+  ["exclusive-fdic", "Promo rates"],
+  ["reminder", "Promo reminder"],
+  ["year-end", "End of year"],
+  ["extension", "Rate extension"],
+  ["htr", "HTR"],
+  ["htr-call", "HTR with form"],
+  ["followup", "Promo follow-up"],
+  ["custom", "Custom term"],
+  ["private", "Exclusive application"],
+  ["wealth", "Brokered CD"],
+  ["cdars-intro", "CDARS intro"],
+  ["cdars", "CDARS application"],
+  ["promo", "Promo term"],
+];
+
+function leadLetterName(id, fallback, menu) {
+  const custom = menu?.names?.[id];
+  return typeof custom === "string" && custom.trim() ? custom.trim() : fallback;
+}
+
 function LeadsPanel({
   focus,
   onFocusUsed,
@@ -2411,7 +2439,14 @@ function LeadsPanel({
   const [copy, setCopy] = useState(null);
   const [ratePick, setRatePick] = useState(null);
   const [kind, setKind] = useState("rates");
+  const [letterMenu, setLetterMenu] = useState({});
   const [dealProcess, setDealProcess] = useState("assisted");
+  useEffect(() => {
+    getLeadLetterMenu().then((menu) => {
+      setLetterMenu(menu || {});
+      setKind((current) => (menu?.[current] && menu[current] !== "shown" ? LEAD_LETTERS.find(([id]) => (menu[id] || "shown") === "shown")?.[0] || current : current));
+    }).catch(() => undefined);
+  }, []);
   const [termMonths, setTermMonths] = useState("");
   const [exclusiveMonths, setExclusiveMonths] = useState("");
   const [exclusiveRate, setExclusiveRate] = useState("");
@@ -2503,7 +2538,7 @@ function LeadsPanel({
     }, 250);
     return () => window.clearTimeout(timer);
   }, [email]);
-  const bulk = kind === "rates" || kind === "extension" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "htr" || kind === "htr-call" || kind === "followup" || kind === "reminder" || kind === "cdars" || kind === "cdars-intro" || kind === "wealth";
+  const bulk = kind === "rates" || kind === "extension" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "htr" || kind === "htr-call" || kind === "followup" || kind === "reminder" || kind === "year-end" || kind === "cdars" || kind === "cdars-intro" || kind === "wealth";
   const previewAt = pickedLeads.length ? Math.min(previewIndex, pickedLeads.length - 1) : 0;
   const previewLead = pickedLeads[previewAt] || null;
   const activeName = bulk ? previewLead?.name || "" : name;
@@ -2721,8 +2756,18 @@ function LeadsPanel({
     terms,
     promo: offer
   });
-  const letter = kind === "wealth" ? wealthMail : kind === "cdars-intro" ? cdarsIntroMail : kind === "cdars" ? cdarsMail : kind === "reminder" ? reminderMail : kind === "followup" ? followMail : kind === "exclusive-fdic" ? exclusiveFdicMail : kind === "exclusive" ? exclusiveMail : kind === "htr-call" ? htrCallMail : kind === "htr" ? htrMail : kind === "extension" ? extensionMail : kind === "rates" ? ratesLetter : formLetter;
-  const preview = letter ? renderStep(kind === "promo" ? "lead_promo" : kind === "custom" || kind === "private" ? "lead_application" : kind === "extension" ? "lead_extension" : kind === "htr-call" ? "lead_htr_call" : kind === "htr" ? "lead_htr" : kind === "followup" ? "lead_followup" : kind === "reminder" ? "lead_promo_reminder" : kind === "cdars" ? "lead_cdars" : kind === "cdars-intro" ? "lead_cdars_intro" : kind === "wealth" ? "lead_wealth" : kind === "exclusive-fdic" ? "lead_exclusive_fdic" : kind === "exclusive" ? "lead_exclusive" : "lead_intro", "client", {
+  const yearEndMail = yearEndLetter({
+    leadName: activeName.trim() || "there",
+    company: brand.companyName,
+    advisor,
+    logo: brand.emailLogo,
+    portalUrl: brand.publicDomain,
+    companyPhone: brand.companyPhone,
+    promoCode,
+    link: previewLink || "#"
+  });
+  const letter = kind === "year-end" ? yearEndMail : kind === "wealth" ? wealthMail : kind === "cdars-intro" ? cdarsIntroMail : kind === "cdars" ? cdarsMail : kind === "reminder" ? reminderMail : kind === "followup" ? followMail : kind === "exclusive-fdic" ? exclusiveFdicMail : kind === "exclusive" ? exclusiveMail : kind === "htr-call" ? htrCallMail : kind === "htr" ? htrMail : kind === "extension" ? extensionMail : kind === "rates" ? ratesLetter : formLetter;
+  const preview = letter ? renderStep(kind === "promo" ? "lead_promo" : kind === "custom" || kind === "private" ? "lead_application" : kind === "extension" ? "lead_extension" : kind === "htr-call" ? "lead_htr_call" : kind === "htr" ? "lead_htr" : kind === "followup" ? "lead_followup" : kind === "reminder" ? "lead_promo_reminder" : kind === "year-end" ? "lead_year_end" : kind === "cdars" ? "lead_cdars" : kind === "cdars-intro" ? "lead_cdars_intro" : kind === "wealth" ? "lead_wealth" : kind === "exclusive-fdic" ? "lead_exclusive_fdic" : kind === "exclusive" ? "lead_exclusive" : "lead_intro", "client", {
     name: activeName.trim() || "there",
     email: activeEmail.trim() || "lead@example.com",
     detail: letter.text,
@@ -2733,7 +2778,7 @@ function LeadsPanel({
     advisorStyle: emailStyles.advisor,
     emailColors: emailStyles.colors
   }) : null;
-  const subject = kind === "rates" ? letterCopy.subject : kind === "extension" ? extensionCopy.subject : kind === "exclusive-fdic" ? exclusiveFdicMail.subject : kind === "exclusive" ? exclusiveMail.subject : kind === "htr" || kind === "htr-call" ? htrText.subject : kind === "followup" ? followText.subject : kind === "reminder" ? reminderMail.subject : kind === "cdars" ? cdarsMail.subject : kind === "cdars-intro" ? cdarsIntroMail.subject : kind === "wealth" ? wealthMail.subject : applicationCopy.subject;
+  const subject = kind === "rates" ? letterCopy.subject : kind === "extension" ? extensionCopy.subject : kind === "exclusive-fdic" ? exclusiveFdicMail.subject : kind === "exclusive" ? exclusiveMail.subject : kind === "htr" || kind === "htr-call" ? htrText.subject : kind === "followup" ? followText.subject : kind === "reminder" ? reminderMail.subject : kind === "year-end" ? yearEndMail.subject : kind === "cdars" ? cdarsMail.subject : kind === "cdars-intro" ? cdarsIntroMail.subject : kind === "wealth" ? wealthMail.subject : applicationCopy.subject;
   async function send(event) {
     event.preventDefault();
     setError("");
@@ -2741,7 +2786,7 @@ function LeadsPanel({
     setPending(true);
     try {
       if ((kind === "rates" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "promo") && !selectedRates.length) throw new Error("Select at least one promotional term.");
-      if (kind === "extension" || kind === "rates" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "htr" || kind === "htr-call" || kind === "followup" || kind === "reminder" || kind === "cdars" || kind === "cdars-intro" || kind === "wealth") {
+      if (kind === "extension" || kind === "rates" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "htr" || kind === "htr-call" || kind === "followup" || kind === "reminder" || kind === "year-end" || kind === "cdars" || kind === "cdars-intro" || kind === "wealth") {
         if (!pickedLeads.length) throw new Error("Choose at least one lead.");
         let sent = 0;
         const failed = [];
@@ -2768,6 +2813,13 @@ function LeadsPanel({
                 email: lead.email,
                 cc,
                 rates: cdarsRates
+              }
+            });else if (kind === "year-end") await sendLeadYearEnd({
+              data: {
+                advisorId,
+                name: lead.name,
+                email: lead.email,
+                cc
               }
             });else if (kind === "reminder") await sendLeadPromoReminder({
               data: {
@@ -2888,7 +2940,7 @@ function LeadsPanel({
       setPending(false);
     }
   }
-  return <section><h1 className="text-3xl font-semibold">Lead emails</h1><p className="mt-2 max-w-2xl text-fg">Send the rates introduction, Promo rates, Promo rates 250+, a promo application reminder, the November 6 rate extension, an HTR follow-up, a 10 and 22 month application follow-up, a custom-term application, an exclusive application for one client, a brokered CD introduction, a CDARS introduction, a CDARS application, or a promotional application. Application links expire after 48 hours. A reminder goes out about two hours before then.</p><div className="mt-4 flex flex-wrap gap-2">{[["rates", "Rates introduction"], ["exclusive", "Promo rates 250+"], ["exclusive-fdic", "Promo rates"], ["reminder", "Promo reminder"], ["extension", "Rate extension"], ["htr", "HTR"], ["htr-call", "HTR with form"], ["followup", "Promo follow-up"], ["custom", "Custom term"], ["private", "Exclusive application"], ["wealth", "Brokered CD"], ["cdars-intro", "CDARS intro"], ["cdars", "CDARS application"], ["promo", "Promo term"]].map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (kind === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => {
+  return <section><h1 className="text-3xl font-semibold">Lead emails</h1><p className="mt-2 max-w-2xl text-fg">Send the rates introduction, Promo rates, Promo rates 250+, a promo application reminder, the end-of-year promotion, the November 6 rate extension, an HTR follow-up, a 10 and 22 month application follow-up, a custom-term application, an exclusive application for one client, a brokered CD introduction, a CDARS introduction, a CDARS application, or a promotional application. Application links expire after 48 hours. A reminder goes out about two hours before then.</p><div className="mt-4 flex flex-wrap gap-2">{LEAD_LETTERS.filter(([id]) => (letterMenu[id] || "shown") === "shown").map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (kind === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => {
         setKind(id);
         setEditing(false);
         setAppCopy(null);
@@ -2898,10 +2950,10 @@ function LeadsPanel({
         setFollowCopy(null);
         setReminderCopy(null);
         setTermMonths("");
-      }}>{label}</button>)}</div>{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<form className="mt-6 grid max-w-3xl gap-3" onSubmit={event => void send(event)}><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} disabled={Boolean(lockedAdvisorId)} onChange={event => {
+      }}>{leadLetterName(id, label, letterMenu)}</button>)}</div>{LEAD_LETTERS.every(([id]) => letterMenu[id] && letterMenu[id] !== "shown") ? <p className="mt-3 text-sm text-fg">Every lead email is hidden, in trash, or deleted. Restore one under Settings, Manage lead emails.</p> : null}{error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}{notice ? <p className="mt-3 text-sm text-fg">{notice}</p> : null}<form className="mt-6 grid max-w-3xl gap-3" onSubmit={event => void send(event)}><label className="block text-sm"><span className="font-semibold text-primary">Advisor</span><select className={`${controlClass} mt-1`} value={advisorId} disabled={Boolean(lockedAdvisorId)} onChange={event => {
           setAdvisorId(event.target.value);
           setCopy(null);
-        }}><option value="">Select an advisor</option>{advisors.map(item => <option key={item.id} value={item.id}>{item.name}{item.email ? ` · ${item.email}` : ""}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">CC</span><input className={`${controlClass} mt-1`} value={cc} placeholder="Optional. Separate addresses with commas" onChange={event => setCc(event.target.value)} /></label>{kind === "followup" || kind === "reminder" ? <p className="text-sm text-fg">One application covers every promotional term. Each lead gets a single link and chooses 10-month or 22-month on the form. The link expires in 48 hours. The path, advisor-assisted or portal, comes from the lead.</p> : null}{kind === "custom" || kind === "promo" || kind === "private" ? <p className="text-sm text-fg">{dealProcess === "assisted" ? "This lead is advisor-assisted. Set that on the lead in Leads. The application will not ask for a password." : "This lead uses the portal. Set that on the lead in Leads. The application will ask for a password."}</p> : null}{bulk ? <label className="block text-sm"><span className="font-semibold text-primary">Leads</span><input className={`${controlClass} mt-1`} value={leadQuery} placeholder="Search name or email" onChange={event => setLeadQuery(event.target.value)} /><select className={`${controlClass} mt-2`} value="" onChange={event => {
+        }}><option value="">Select an advisor</option>{advisors.map(item => <option key={item.id} value={item.id}>{item.name}{item.email ? ` · ${item.email}` : ""}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">CC</span><input className={`${controlClass} mt-1`} value={cc} placeholder="Optional. Separate addresses with commas" onChange={event => setCc(event.target.value)} /></label>{kind === "year-end" ? <p className="text-sm text-fg">Each lead gets a promotional application link and a new promotional code. The link expires in 48 hours. Funding during the first week of the new year can still use the terms on the application.</p> : null}{kind === "followup" || kind === "reminder" ? <p className="text-sm text-fg">One application covers every promotional term. Each lead gets a single link and chooses 10-month or 22-month on the form. The link expires in 48 hours. The path, advisor-assisted or portal, comes from the lead.</p> : null}{kind === "custom" || kind === "promo" || kind === "private" ? <p className="text-sm text-fg">{dealProcess === "assisted" ? "This lead is advisor-assisted. Set that on the lead in Leads. The application will not ask for a password." : "This lead uses the portal. Set that on the lead in Leads. The application will ask for a password."}</p> : null}{bulk ? <label className="block text-sm"><span className="font-semibold text-primary">Leads</span><input className={`${controlClass} mt-1`} value={leadQuery} placeholder="Search name or email" onChange={event => setLeadQuery(event.target.value)} /><select className={`${controlClass} mt-2`} value="" onChange={event => {
           const next = leadOptions.find(item => item.id === event.target.value);
           if (!next || pickedLeads.some(item => item.id === next.id)) return;
           setPickedLeads(current => [...current, next]);
@@ -2925,8 +2977,8 @@ function LeadsPanel({
         }}><option value="">{leadQuery.trim().length < 2 ? "Type at least 2 letters" : leadOptions.length ? "Choose a lead" : "No matching leads"}</option>{leadOptions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.email}</option>)}</select></label><label className="block text-sm"><span className="font-semibold text-primary">Lead name</span><input className={`${controlClass} mt-1`} value={name} onChange={event => setName(event.target.value)} /></label><label className="block text-sm"><span className="font-semibold text-primary">Lead email</span><input className={`${controlClass} mt-1`} value={email} placeholder="name@email.com, second@email.com" onChange={event => setEmail(event.target.value)} /></label></>}{kind === "promo" ? <p className="text-sm text-fg">One application includes the promotional terms you check. The client chooses one of those terms on the form.</p> : null}{(kind === "rates" || kind === "exclusive" || kind === "exclusive-fdic" || kind === "promo") ? <PromoRateChecks terms={promoTermList} selected={selectedRates} onToggle={toggleRate} /> : null}{kind === "custom" ? <label className="block text-sm"><span className="font-semibold text-primary">Custom term</span><select className={`${controlClass} mt-1`} value={selectedTerm ? String(selectedTerm.months) : ""} onChange={event => {
           setTermMonths(event.target.value);
           setAppCopy(null);
-        }}>{termChoices.length === 0 ? <option value="">No terms in this group</option> : null}{termChoices.map(term => <option key={term.id} value={term.months}>{term.months}-month · {term.apy}</option>)}</select></label> : null}{kind === "private" ? <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Exclusive term, months</span><input className={`${controlClass} mt-1`} inputMode="numeric" value={exclusiveMonths} placeholder="18" onChange={event => setExclusiveMonths(event.target.value.replace(/[^\d]/g, "").slice(0, 3))} /></label><label className="block text-sm"><span className="font-semibold text-primary">Exclusive rate</span><input className={`${controlClass} mt-1`} value={exclusiveRate} placeholder="5.25%" onChange={event => setExclusiveRate(event.target.value)} /></label><p className="text-sm text-fg sm:col-span-2">This term and rate appear only on this client's application. They are not added to the public certificate list.</p></div> : null}{kind === "wealth" ? <p className="text-sm text-fg">Brokered CD rates from other banks, plus the promotional bonus table. Edit the bank cards under Pricing, Brokered CDs. Each Apply now button opens this lead's application. The link expires in 48 hours.</p> : null}{kind === "cdars" || kind === "cdars-intro" ? <div className="grid gap-3 sm:grid-cols-4"><p className="text-sm text-fg sm:col-span-4">{kind === "cdars-intro" ? "This introduction explains CDARS and does not include an application link. Filled rates appear in the letter. Blank rates are left out." : "CDARS places $500,000 to $50 million across FDIC-insured banks. Set the rate for each term. The client chooses 1, 3, 6, or 12 months on the application. The link expires in 48 hours."}</p>{cdarsRates.map(rate => <label key={rate.months} className="block text-sm"><span className="font-semibold text-primary">{rate.months}-month APY</span><input className={`${controlClass} mt-1`} value={rate.apy} placeholder="4.25%" onChange={event => setCdarsRates(current => current.map(item => item.months === rate.months ? { ...item, apy: event.target.value } : item))} /></label>)}</div> : null}{preview ? <div className="mt-2 overflow-hidden rounded-xl border border-border bg-[#e8e8e8] shadow-sm"><div className="border-b border-border bg-white px-5 py-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs font-semibold tracking-widest text-[#8c8c8c] uppercase">Letter preview</p><div className="flex items-center gap-2">{bulk && pickedLeads.length > 1 ? <><button type="button" aria-label="Previous letter" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-primary" onClick={() => setPreviewIndex(index => (index - 1 + pickedLeads.length) % pickedLeads.length)}>‹</button><span className="min-w-16 text-center text-sm text-primary">{previewAt + 1} of {pickedLeads.length}</span><button type="button" aria-label="Next letter" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-primary" onClick={() => setPreviewIndex(index => (index + 1) % pickedLeads.length)}>›</button></> : null}<button type="button" className="min-h-9 rounded-md border border-border px-3 text-sm font-semibold text-primary" onClick={() => void copyLetterImage(previewFrame.current, setShotStatus, mailHead.current)}>Copy screenshot</button>{shotStatus ? <span className="text-sm text-fg">{shotStatus}</span> : null}<button type="button" className={"min-h-9 rounded-md border border-border px-3 text-sm font-semibold text-primary" + (kind === "cdars" || kind === "cdars-intro" || kind === "wealth" ? " hidden" : "")} onClick={() => {
-              if (kind === "cdars" || kind === "cdars-intro" || kind === "wealth") return;
+        }}>{termChoices.length === 0 ? <option value="">No terms in this group</option> : null}{termChoices.map(term => <option key={term.id} value={term.months}>{term.months}-month · {term.apy}</option>)}</select></label> : null}{kind === "private" ? <div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm"><span className="font-semibold text-primary">Exclusive term, months</span><input className={`${controlClass} mt-1`} inputMode="numeric" value={exclusiveMonths} placeholder="18" onChange={event => setExclusiveMonths(event.target.value.replace(/[^\d]/g, "").slice(0, 3))} /></label><label className="block text-sm"><span className="font-semibold text-primary">Exclusive rate</span><input className={`${controlClass} mt-1`} value={exclusiveRate} placeholder="5.25%" onChange={event => setExclusiveRate(event.target.value)} /></label><p className="text-sm text-fg sm:col-span-2">This term and rate appear only on this client's application. They are not added to the public certificate list.</p></div> : null}{kind === "wealth" ? <p className="text-sm text-fg">Brokered CD rates from other banks, plus the promotional bonus table. Edit the bank cards under Pricing, Brokered CDs. Each Apply now button opens this lead's application. The link expires in 48 hours.</p> : null}{kind === "cdars" || kind === "cdars-intro" ? <div className="grid gap-3 sm:grid-cols-4"><p className="text-sm text-fg sm:col-span-4">{kind === "cdars-intro" ? "This introduction explains CDARS and does not include an application link. Filled rates appear in the letter. Blank rates are left out." : "CDARS places $500,000 to $50 million across FDIC-insured banks. Set the rate for each term. The client chooses 1, 3, 6, or 12 months on the application. The link expires in 48 hours."}</p>{cdarsRates.map(rate => <label key={rate.months} className="block text-sm"><span className="font-semibold text-primary">{rate.months}-month APY</span><input className={`${controlClass} mt-1`} value={rate.apy} placeholder="4.25%" onChange={event => setCdarsRates(current => current.map(item => item.months === rate.months ? { ...item, apy: event.target.value } : item))} /></label>)}</div> : null}{preview ? <div className="mt-2 overflow-hidden rounded-xl border border-border bg-[#e8e8e8] shadow-sm"><div className="border-b border-border bg-white px-5 py-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs font-semibold tracking-widest text-[#8c8c8c] uppercase">Letter preview</p><div className="flex items-center gap-2">{bulk && pickedLeads.length > 1 ? <><button type="button" aria-label="Previous letter" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-primary" onClick={() => setPreviewIndex(index => (index - 1 + pickedLeads.length) % pickedLeads.length)}>‹</button><span className="min-w-16 text-center text-sm text-primary">{previewAt + 1} of {pickedLeads.length}</span><button type="button" aria-label="Next letter" className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-lg font-semibold text-primary" onClick={() => setPreviewIndex(index => (index + 1) % pickedLeads.length)}>›</button></> : null}<button type="button" className="min-h-9 rounded-md border border-border px-3 text-sm font-semibold text-primary" onClick={() => void copyLetterImage(previewFrame.current, setShotStatus, mailHead.current)}>Copy screenshot</button>{shotStatus ? <span className="text-sm text-fg">{shotStatus}</span> : null}<button type="button" className={"min-h-9 rounded-md border border-border px-3 text-sm font-semibold text-primary" + (kind === "cdars" || kind === "cdars-intro" || kind === "wealth" || kind === "year-end" ? " hidden" : "")} onClick={() => {
+              if (kind === "cdars" || kind === "cdars-intro" || kind === "wealth" || kind === "year-end") return;
               if (kind === "reminder") setReminderCopy(current => current ?? reminderStandard);else if (kind === "followup") setFollowCopy(current => current ?? followStandard);else if (kind === "exclusive" || kind === "exclusive-fdic") setExclusiveCopy(current => current ?? exclusiveStandard);else if (kind === "htr" || kind === "htr-call") setHtrCopy(current => current ?? htrStandard);else if (kind === "extension") setExtCopy(current => current ?? extensionStandard);else if (kind !== "rates") setAppCopy(current => current ?? appStandard);else setCopy(current => current ?? standard);
               setEditing(open => !open);
             }}>{editing ? "Hide editor" : "Edit text"}</button></div></div><div ref={mailHead}><p className="mt-3"><span className="inline-block w-14 text-[#8c8c8c]">From</span>{advisor?.name || brand.companyName}{advisor?.email ? ` <${advisor.email}>` : ""}</p><p className="mt-1"><span className="inline-block w-14 text-[#8c8c8c]">To</span>{activeName.trim() || "Lead"}{activeEmail.trim() ? ` <${activeEmail.trim()}>` : ""}</p>{cc.trim() ? <p className="mt-1"><span className="inline-block w-14 text-[#8c8c8c]">CC</span>{cc.trim()}</p> : null}<p className="mt-1 font-semibold text-primary"><span className="inline-block w-14 font-normal text-[#8c8c8c]">Subject</span>{subject}</p></div></div>{editing && kind === "rates" ? <div className="grid gap-3 border-b border-border bg-white px-5 py-4"><LetterField label="Subject" value={letterCopy.subject} onChange={next => setCopy({
@@ -3262,6 +3314,7 @@ const QUICK_MAIL = [
   ["exclusive-fdic", "Promo rates", "lead_exclusive_fdic"],
   ["promo", "Promo application", "lead_promo"],
   ["reminder", "Promo reminder", "lead_promo_reminder"],
+  ["year-end", "End of year", "lead_year_end"],
   ["followup", "Promo follow-up", "lead_followup"],
   ["extension", "Rate extension", "lead_extension"],
   ["htr", "HTR", "lead_htr"],
@@ -3275,6 +3328,13 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
   const brand = useBrand();
   const sharedAdvisor = lockedAdvisorId || (leads.every((lead) => lead.advisorId && lead.advisorId === leads[0].advisorId) ? leads[0].advisorId : "") || rememberedAdvisor();
   const [kind, setKind] = useState("rates");
+  const [letterMenu, setLetterMenu] = useState({});
+  useEffect(() => {
+    getLeadLetterMenu().then((menu) => {
+      setLetterMenu(menu || {});
+      setKind((current) => (menu?.[current] && menu[current] !== "shown" ? QUICK_MAIL.find(([id]) => (menu[id] || "shown") === "shown")?.[0] || current : current));
+    }).catch(() => undefined);
+  }, []);
   const [promoCode] = useState(makePromoCode);
   const [advisorId, setAdvisorId] = useState(sharedAdvisor);
   const [cc, setCc] = useState("");
@@ -3332,6 +3392,7 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
     if (kind === "htr-call") return htrLetter({ ...common, schedule: true, link: `${previewOrigin || "https://preview.local"}/call?token=preview` });
     if (kind === "followup") return followupLetter({ ...common, link: previewLink || "#", promoCode: "" });
     if (kind === "reminder") return promoReminderLetter({ ...common, link: previewLink || "#", promoCode, trustCopy: emailStyles.trust });
+    if (kind === "year-end") return yearEndLetter({ ...common, link: previewLink || "#", promoCode });
     if (kind === "cdars") return cdarsLetter({ ...common, terms: cdarsRates, link: previewLink || "#" });
     if (kind === "cdars-intro") return cdarsIntroLetter({ ...common, terms: cdarsIntro.rates, rateNote: cdarsIntro.note });
     if (kind === "wealth") return wealthIntroLetter({ leadName: name, company: brand.companyName, advisor, logo: brand.emailLogo, portalUrl: brand.publicDomain, companyPhone: brand.companyPhone, link: previewOrigin ? `${previewOrigin}/onboarding?invite=preview` : "", callLink: previewOrigin ? `${previewOrigin}/call?token=preview` : "https://preview.local/call?token=preview", offers: brokeredOffers, terms, promo: offer });
@@ -3373,6 +3434,7 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
         if (kind === "wealth") await sendLeadWealth({ data });
         else if (kind === "cdars-intro") await sendLeadCdarsIntro({ data });
         else if (kind === "cdars") await sendLeadCdars({ data });
+        else if (kind === "year-end") await sendLeadYearEnd({ data });
         else if (kind === "reminder") await sendLeadPromoReminder({ data });
         else if (kind === "followup") await sendLeadFollowup({ data });
         else if (kind === "htr" || kind === "htr-call") await sendLeadHtr({ data: { ...data, schedule: kind === "htr-call" } });
@@ -3408,7 +3470,7 @@ function LeadQuickMail({ leads, advisors, onClose, onSent, lockedAdvisorId = "" 
       <label className="block text-sm">
         <span className="font-semibold text-primary">Email</span>
         <select className={`${controlClass} mt-1`} value={kind} onChange={(event) => setKind(event.target.value)}>
-          {QUICK_MAIL.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {QUICK_MAIL.filter(([id]) => (letterMenu[id] || "shown") === "shown").map(([id, label]) => <option key={id} value={id}>{leadLetterName(id, label, letterMenu)}</option>)}
         </select>
       </label>
       <label className="block text-sm">
@@ -4435,6 +4497,33 @@ function IntroOpensPanel({
       setPending(false);
     }
   }
+  async function sendYearEndAll() {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reportFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(reportTo) || reportFrom > reportTo) {
+      setError("Choose a start and end date.");
+      return;
+    }
+    if (advisorId === "none") {
+      setError("Opens without an advisor cannot be emailed.");
+      return;
+    }
+    const who = advisorId ? advisors.find(item => item.id === advisorId)?.name || "this advisor" : "every advisor";
+    if (!window.confirm(`Send the end-of-year letter to opens from ${reportFrom} to ${reportTo} for ${who}? Each lead gets a new application link and promotional code.`)) return;
+    setPending(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await sendYearEndToOpens({ data: { advisorId, from: reportFrom, to: reportTo } });
+      await load();
+      const failed = result.failed?.length ? ` ${result.failed.join(" ")}` : "";
+      const skipped = result.skipped ? ` ${result.skipped} skipped because they have no advisor.` : "";
+      setNotice(result.sent ? `End-of-year letter sent to ${result.sent}.${skipped}${failed}` : `No letters were sent.${skipped}${failed}`);
+      if (!result.sent) setError(result.failed?.[0] || "No letters were sent.");
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "The end-of-year letters could not be sent.");
+    } finally {
+      setPending(false);
+    }
+  }
   async function trash(email) {
     setError("");
     setNotice("");
@@ -4666,7 +4755,7 @@ function IntroOpensPanel({
         <h1 className="text-3xl font-semibold">{assistedOnly ? "Assisted deals" : view === "trash" ? "Trash" : "Opens"}</h1>
         <p className="mt-2 max-w-2xl text-fg">{assistedOnly ? "Advisor-assisted deals, grouped by lead. The steps run down the page, and only the active step has a next-step dropdown." : view === "trash" ? "Restore an open to put it back in the list, or remove it for good." : "A lead appears after a rates introduction, Promo rates, Promo rates 250+, or an application email. Status badges sit under the step. An expired application link can be sent again."}</p>
       </div>
-      {view === "open" ? <button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending} onClick={() => void sync()}>{pending ? "Syncing…" : "Sync status"}</button> : null}
+      {view === "open" && !assistedOnly ? <div className="flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-md border border-border px-4 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending || !rows} onClick={() => void sendYearEndAll()}>{pending ? "Sending…" : "Send end of year"}</button><button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending} onClick={() => void sync()}>{pending ? "Syncing…" : "Sync status"}</button></div> : view === "open" ? <button type="button" className="min-h-11 rounded-md bg-action px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending} onClick={() => void sync()}>{pending ? "Syncing…" : "Sync status"}</button> : null}
     </div>
     <div className="mt-4 flex flex-wrap gap-2">
       {(assistedOnly ? [] : [["open", "Opens"], ["trash", "Trash"]]).map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (view === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setView(id)}>{label}</button>)}
@@ -5141,6 +5230,68 @@ function SentMailPanel({ locked = false }) {
   </section>;
 }
 
+function LeadLetterSettings() {
+  const [menu, setMenu] = useState(null);
+  const [view, setView] = useState("shown");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState("");
+  const [renameId, setRenameId] = useState("");
+  const [renameValue, setRenameValue] = useState("");
+  useEffect(() => {
+    getLeadLetterMenu().then(setMenu).catch(() => setError("Lead emails could not be loaded."));
+  }, []);
+  async function setState(id, state) {
+    setPending(id);
+    setError("");
+    try {
+      setMenu(await setLeadLetterMenu({ data: { id, state } }));
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "That lead email could not be updated.");
+    } finally {
+      setPending("");
+    }
+  }
+  async function saveName(id) {
+    setPending(id);
+    setError("");
+    try {
+      setMenu(await renameLeadLetter({ data: { id, name: renameValue } }));
+      setRenameId("");
+    } catch (caught) {
+      setError(caught instanceof Error && caught.message ? caught.message : "That lead email could not be renamed.");
+    } finally {
+      setPending("");
+    }
+  }
+  const rows = LEAD_LETTERS.filter(([id]) => (menu?.[id] || "shown") === view);
+  return <section>
+    <h1 className="text-3xl font-semibold">Manage lead emails</h1>
+    <p className="mt-2 max-w-2xl text-fg">Hide a letter to take it off the send list. Trash keeps it out of the way. Delete removes it from the send list until you restore it. Rename changes the button name only. Leave the name blank to use the original. Letters already sent stay in Sent and Email status.</p>
+    <div className="mt-4 flex flex-wrap gap-2">{[["shown", "Active"], ["hidden", "Hidden"], ["trash", "Trash"], ["deleted", "Deleted"]].map(([id, label]) => <button key={id} type="button" className={"min-h-11 rounded-md border px-3 py-2 text-sm font-semibold " + (view === id ? "border-action bg-action text-on-primary" : "border-border text-primary")} onClick={() => setView(id)}>{label}</button>)}</div>
+    {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
+    {!menu ? <p className="mt-4 text-sm text-fg">Loading…</p> : <ul className="mt-4 grid gap-3">{rows.map(([id, label]) => {
+      const name = leadLetterName(id, label, menu);
+      const renaming = renameId === id;
+      return <li key={id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
+        <div className="min-w-0 flex-1">
+          {renaming ? <label className="block text-sm"><span className="font-semibold text-primary">Name</span><input className={`${controlClass} mt-1`} value={renameValue} placeholder={label} onChange={event => setRenameValue(event.target.value)} /></label> : <div><p className="font-semibold text-primary">{name}</p>{name !== label ? <p className="text-xs text-fg">Original: {label}</p> : null}</div>}
+        </div>
+        <div className="flex flex-wrap gap-2">{renaming ? <>
+          <button type="button" className="min-h-11 rounded-md bg-action px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending === id} onClick={() => void saveName(id)}>Save</button>
+          <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary" onClick={() => setRenameId("")}>Cancel</button>
+        </> : <>
+          <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={Boolean(pending)} onClick={() => { setRenameId(id); setRenameValue(menu?.names?.[id] || ""); }}>Rename</button>
+          {view === "shown" ? <>
+            <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending === id} onClick={() => void setState(id, "hidden")}>Hide</button>
+            <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending === id} onClick={() => void setState(id, "trash")}>Trash</button>
+            <button type="button" className="min-h-11 rounded-md border border-border px-3 py-2 text-sm font-semibold text-primary disabled:opacity-60" disabled={pending === id} onClick={() => void setState(id, "deleted")}>Delete</button>
+          </> : <button type="button" className="min-h-11 rounded-md bg-action px-3 py-2 text-sm font-semibold text-on-primary disabled:opacity-60" disabled={pending === id} onClick={() => void setState(id, "shown")}>Restore</button>}
+        </>}</div>
+      </li>;
+    })}{rows.length === 0 ? <li className="text-sm text-fg">{view === "shown" ? "No lead emails are active." : view === "hidden" ? "Nothing is hidden." : view === "trash" ? "Trash is empty." : "Nothing is deleted."}</li> : null}</ul>}
+  </section>;
+}
+
 var ADVISOR_MENU = [{
   label: "Your desk",
   items: [{
@@ -5264,6 +5415,10 @@ var DESK_MENU = [{
     id: "emails",
     label: "Email templates",
     icon: Mails
+  }, {
+    id: "settings-lead-emails",
+    label: "Manage lead emails",
+    icon: Mail
   }]
 }, {
   label: "Pricing",

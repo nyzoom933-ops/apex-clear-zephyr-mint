@@ -796,10 +796,41 @@ async function syncResendStatuses(sql, options) {
     }
   }
   if (changes.length) {
-    const lines = changes.slice(0, 12).map((change) => `${STATUS_LABEL[change.status] || change.status} · ${change.recipient}\n${change.subject}`);
+    const wanted = [...new Set(changes.flatMap((change) => eventAddresses({ recipient: change.recipient })))];
+    const names = new Map<string, string>();
+    if (wanted.length) {
+      try {
+        const leads = await sql.query<{ name: string; email: string }>(
+          `select name, email from crm_leads
+           where coalesce(name, '') <> ''
+             and exists (
+               select 1
+               from unnest(string_to_array(replace(lower(email), ';', ','), ',')) as addr
+               where trim(addr) = any($1::text[])
+             )`,
+          [wanted],
+        );
+        for (const lead of leads) {
+          const name = String(lead.name || "").trim();
+          if (!name) continue;
+          for (const address of eventAddresses({ recipient: lead.email })) {
+            if (wanted.includes(address) && !names.has(address)) names.set(address, name);
+          }
+        }
+      } catch {
+        // A missing lead record still sends the status notice with the email address.
+      }
+    }
+    const leadName = (recipient: string) => eventAddresses({ recipient }).map((address) => names.get(address)).find(Boolean) || "";
+    const lines = changes.slice(0, 12).map((change) => {
+      const name = leadName(change.recipient);
+      const who = name ? `${name} · ${change.recipient}` : change.recipient;
+      return `${STATUS_LABEL[change.status] || change.status} · ${who}\n${change.subject}`;
+    });
     const more = changes.length > 12 ? `\n\n+${changes.length - 12} more` : "";
+    const oneName = changes.length === 1 ? leadName(changes[0].recipient) : "";
     const subject = changes.length === 1
-      ? `Email ${(STATUS_LABEL[changes[0].status] || changes[0].status).toLowerCase()}`
+      ? `Email ${(STATUS_LABEL[changes[0].status] || changes[0].status).toLowerCase()}${oneName ? ` · ${oneName}` : ""}`
       : `${changes.length} email statuses changed`;
     const notice = await sendTelegramNotice(sql, subject, `${lines.join("\n\n")}${more}`);
     if (notice.delivery !== "sent") console.error("[mail] Status notice was not sent to Telegram:", notice.error || notice.delivery);

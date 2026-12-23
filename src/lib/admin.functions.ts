@@ -50,6 +50,88 @@ async function saveSetting(sql: Sql, key: string, value: string) {
   `;
 }
 
+const LEAD_LETTER_IDS = ["rates", "exclusive", "exclusive-fdic", "reminder", "year-end", "extension", "htr", "htr-call", "followup", "custom", "private", "wealth", "cdars-intro", "cdars", "promo"] as const;
+type LeadLetterState = "shown" | "hidden" | "trash" | "deleted";
+
+function cleanLeadLetterMenu(value: unknown): Record<string, LeadLetterState> {
+  const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const menu: Record<string, LeadLetterState> = {};
+  for (const id of LEAD_LETTER_IDS) {
+    const state = raw[id];
+    menu[id] = state === "hidden" || state === "trash" || state === "deleted" ? state : "shown";
+  }
+  return menu;
+}
+
+function cleanLeadLetterNames(value: unknown) {
+  const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const namesRaw = raw.names && typeof raw.names === "object" ? raw.names as Record<string, unknown> : {};
+  const names: Record<string, string> = {};
+  for (const id of LEAD_LETTER_IDS) {
+    const name = typeof namesRaw[id] === "string" ? namesRaw[id].trim().replace(/\s+/g, " ").slice(0, 60) : "";
+    if (name) names[id] = name;
+  }
+  return names;
+}
+
+async function readLeadLetterRecord(sql: Sql) {
+  const rows = await sql<{ value: string }>`select value from site_settings where key = 'lead_letter_menu'`;
+  let parsed: unknown = {};
+  try {
+    parsed = JSON.parse(rows[0]?.value || "{}");
+  } catch {
+    parsed = {};
+  }
+  return { states: cleanLeadLetterMenu(parsed), names: cleanLeadLetterNames(parsed) };
+}
+
+function leadLetterPayload(states: Record<string, LeadLetterState>, names: Record<string, string>) {
+  return { ...states, names };
+}
+
+export const getLeadLetterMenu = createServerFn({ method: "GET" }).handler(async () => {
+  await requireDesk();
+  const { getSql } = await import("@/lib/db");
+  const record = await readLeadLetterRecord(await getSql());
+  return leadLetterPayload(record.states, record.names);
+});
+
+export const setLeadLetterMenu = createServerFn({ method: "POST" })
+  .validator((input: { id: string; state: string }) => {
+    const id = LEAD_LETTER_IDS.find((item) => item === input.id);
+    const state = input.state === "hidden" || input.state === "trash" || input.state === "deleted" || input.state === "shown" ? input.state : "";
+    if (!id || !state) throw new Error("Choose a lead email to hide, trash, delete, or restore.");
+    return { id, state };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const record = await readLeadLetterRecord(sql);
+    record.states[data.id] = data.state;
+    await saveSetting(sql, "lead_letter_menu", JSON.stringify(leadLetterPayload(record.states, record.names)));
+    return leadLetterPayload(record.states, record.names);
+  });
+
+export const renameLeadLetter = createServerFn({ method: "POST" })
+  .validator((input: { id: string; name: string }) => {
+    const id = LEAD_LETTER_IDS.find((item) => item === input.id);
+    const name = (input.name || "").trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!id) throw new Error("Choose a lead email to rename.");
+    if (name && name.length < 2) throw new Error("Enter at least 2 characters, or leave it blank to use the original name.");
+    return { id, name };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const record = await readLeadLetterRecord(sql);
+    if (data.name) record.names[data.id] = data.name;
+    else delete record.names[data.id];
+    await saveSetting(sql, "lead_letter_menu", JSON.stringify(leadLetterPayload(record.states, record.names)));
+    return leadLetterPayload(record.states, record.names);
+  });
+
 async function readDesk(sql: Sql) {
   const rows = await sql<{ key: string; value: string }>`
     select key, value from site_settings where key in ('desk_email', 'desk_password_hash', 'desk_session')
@@ -3373,6 +3455,116 @@ export const sendLeadPromoReminder = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+export const sendLeadYearEnd = createServerFn({ method: "POST" })
+  .validator((input: { advisorId: string; name: string; email: string }) => {
+    const name = input.name.trim().replace(/\s+/g, " ");
+    const email = requireLeadEmails(input.email);
+    if (name.length < 2 || name.length > 80) throw new Error("Enter the lead's name.");
+    if (!input.advisorId) throw new Error("Select an advisor.");
+    return { advisorId: input.advisorId, name, email, cc: leadCc(input) };
+  })
+  .handler(async ({ data }) => {
+    await requireOwnLead(data.advisorId, data.email);
+    const { getSql } = await import("@/lib/db");
+    await deliverYearEnd(await getSql(), data);
+    return { ok: true as const };
+  });
+
+async function deliverYearEnd(sql: Sql, data: { advisorId: string; name: string; email: string; cc?: string[] }) {
+  const { yearEndLetter, makePromoCode } = await import("@/lib/email-templates");
+  await sql`alter table advisors add column if not exists role text not null default ''`;
+  await sql`alter table advisors add column if not exists personal_phone text not null default ''`;
+  const advisors = await sql<{ name: string; phone: string; email: string; mailbox: string; role: string; personal_phone: string }>`select name, phone, email, coalesce(mailbox, '') as mailbox, coalesce(role, '') as role, coalesce(personal_phone, '') as personal_phone from advisors where id = ${data.advisorId}`;
+  const found = advisors[0];
+  if (!found) throw new Error("Select an advisor.");
+  const advisor = { ...found, personalPhone: found.personal_phone };
+  if (!advisor.mailbox.trim()) throw new Error("Add this advisor's verified mailbox on the Advisors tab.");
+  const settings = await sql<{ key: string; value: string }>`select key, value from site_settings where key in ('email_logo', 'public_domain', 'company_phone')`;
+  const origin = settings.find((row) => row.key === "public_domain")?.value || "";
+  if (!/^https?:\/\//i.test(origin.trim())) throw new Error("Set the public domain in Settings before sending this email.");
+  const offer = await loadPromo(sql);
+  const promoMonths = new Set(offer.tiers.flatMap((tier) => tier.months));
+  const terms = await sql<{ apy: string; months: number }>`select apy, months from cd_terms`;
+  if (!terms.some((term) => promoMonths.has(Number(term.months)))) throw new Error("Add a promotional term before sending this letter.");
+  await ensureCrmLeads(sql);
+  const stored = await sql<{ process: string }>`
+    select case when process = 'portal' then 'portal' else 'assisted' end as process
+    from crm_leads
+    where lower(email) = ${data.email}
+    order by received_at desc
+    limit 1
+  `;
+  const process = stored[0]?.process === "portal" ? "portal" as const : "assisted" as const;
+  const promoCode = makePromoCode();
+  const { createLeadInvite, inviteApplicationUrl } = await import("@/lib/lead-invites.server");
+  const token = await createLeadInvite(sql, { email: data.email, name: data.name, months: 0, promoCode, kind: "promo", process, advisor });
+  const link = inviteApplicationUrl(origin, token);
+  const letter = yearEndLetter({
+    leadName: data.name,
+    company: await readCompanyName(sql),
+    advisor,
+    logo: settings.find((row) => row.key === "email_logo")?.value || null,
+    portalUrl: origin,
+    companyPhone: settings.find((row) => row.key === "company_phone")?.value || "",
+    promoCode,
+    link,
+  });
+  await sendStep(sql, {
+    step: "lead_year_end",
+    clientEmail: data.email,
+    cc: data.cc,
+    clientName: data.name,
+    detail: letter.text,
+    adminDetail: [promoCode ? `Promo code ${promoCode}` : "", link ? `Application ${link}` : ""].filter(Boolean).join("\n"),
+    extraHtml: letter.html,
+    subject: letter.subject,
+    replyTo: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(advisor.email) ? advisor.email : advisor.mailbox,
+    replyName: advisor.name,
+    fromAddress: advisor.mailbox,
+    relatedId: token,
+    advisorId: data.advisorId,
+  });
+  await releaseOpen(sql, data.email);
+}
+
+export const sendYearEndToOpens = createServerFn({ method: "POST" })
+  .validator((input: { advisorId?: string; from?: string; to?: string }) => {
+    const from = (input.from || "").trim();
+    const to = (input.to || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Choose a start and end date.");
+    if (from > to) throw new Error("The start date is after the end date.");
+    const end = new Date(`${to}T00:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + 1);
+    return { advisorId: (input.advisorId || "").slice(0, 80), from: `${from}T00:00:00Z`, to: end.toISOString(), labelFrom: from, labelTo: to };
+  })
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const { getSql } = await import("@/lib/db");
+    const sql = await getSql();
+    const opens = await readIntroOpens(sql, false, { from: data.from, to: data.to, limit: 1000 });
+    const rows = data.advisorId === "none"
+      ? []
+      : data.advisorId
+        ? opens.filter((row) => row.advisorId === data.advisorId)
+        : opens;
+    let sent = 0;
+    let skipped = 0;
+    const failed: string[] = [];
+    for (const row of rows) {
+      if (!row.advisorId || !row.email || row.name.trim().length < 2) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        await deliverYearEnd(sql, { advisorId: row.advisorId, name: row.name, email: row.email });
+        sent += 1;
+      } catch (caught) {
+        failed.push(`${row.name}: ${caught instanceof Error && caught.message ? caught.message : "could not be sent"}`);
+      }
+    }
+    return { sent, skipped, failed };
+  });
+
 export const sendLeadAccountReady = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; name: string; email: string; amount: string; apy: string; months: number }) => {
     const name = input.name.trim().replace(/\s+/g, " ");
@@ -4268,7 +4460,7 @@ export const listLeadMailReport = createServerFn({ method: "GET" })
   .validator((input: { from?: string; to?: string; step?: string; advisorId?: string }) => {
     const from = (input.from || "").slice(0, 10);
     const to = (input.to || "").slice(0, 10);
-    const allowed = ["lead_intro", "lead_application", "lead_promo", "lead_invite_reminder", "lead_extension", "lead_htr", "lead_htr_call", "lead_followup", "lead_promo_reminder", "lead_exclusive", "lead_exclusive_fdic", "lead_cdars", "lead_cdars_intro", "lead_wealth"];
+    const allowed = ["lead_intro", "lead_application", "lead_promo", "lead_invite_reminder", "lead_extension", "lead_htr", "lead_htr_call", "lead_followup", "lead_promo_reminder", "lead_exclusive", "lead_exclusive_fdic", "lead_cdars", "lead_cdars_intro", "lead_wealth", "lead_year_end"];
     const step = allowed.includes(input.step || "") ? input.step || "" : "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Choose a date range.");
     return { from, to, step, advisorId: (input.advisorId || "").slice(0, 80) };
@@ -4313,7 +4505,7 @@ export const listLeadMailReport = createServerFn({ method: "GET" })
       left join crm_leads l on lower(l.email) = lower(n.recipient)
       left join lead_invites i on i.token = n.related_id
       where n.audience = 'client'
-        and n.step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_invite_reminder', 'lead_extension', 'lead_htr', 'lead_htr_call', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth')
+        and n.step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_invite_reminder', 'lead_extension', 'lead_htr', 'lead_htr_call', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth', 'lead_year_end')
         and n.created_at >= ${start}
         and n.created_at < ${endDate.toISOString()}
       order by n.created_at desc
@@ -4446,7 +4638,7 @@ export const removeIntroOpen = createServerFn({ method: "POST" })
     const sql = await getSql();
     await ensureOpenTrash(sql);
     await revokeOpenLinks(sql, data.email);
-    await sql`delete from notifications where audience = 'client' and step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth') and lower(recipient) = ${data.email}`;
+    await sql`delete from notifications where audience = 'client' and step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth', 'lead_year_end') and lower(recipient) = ${data.email}`;
     await sql`delete from open_trash where lower(email) = ${data.email}`;
     return { ok: true as const };
   });
@@ -4646,7 +4838,7 @@ async function readIntroOpens(sql: Sql, trash: boolean, range?: { from?: string 
         order by lead.received_at desc
         limit 1
       ) deal on true
-      where n.audience = 'client' and n.step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth') and n.delivery = 'sent'
+      where n.audience = 'client' and n.step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth', 'lead_year_end') and n.delivery = 'sent'
         and (${trash}::boolean = (
           exists (select 1 from open_trash t where lower(t.email) = lower(n.recipient))
           and not exists (
@@ -4654,7 +4846,7 @@ async function readIntroOpens(sql: Sql, trash: boolean, range?: { from?: string 
             where newer.audience = 'client'
               and lower(newer.recipient) = lower(n.recipient)
               and newer.delivery = 'sent'
-              and newer.step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth')
+              and newer.step in ('lead_intro', 'lead_application', 'lead_promo', 'lead_followup', 'lead_promo_reminder', 'lead_exclusive', 'lead_exclusive_fdic', 'lead_cdars', 'lead_cdars_intro', 'lead_wealth', 'lead_year_end')
               and newer.created_at > (select t.created_at from open_trash t where lower(t.email) = lower(n.recipient))
           )
         ))
@@ -5843,7 +6035,7 @@ export const getInboxFiles = createServerFn({ method: "GET" })
 export const previewAdvisorInboxMail = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; toEmail?: string; toName?: string; subject?: string; message?: string; quote?: string }) => ({
     advisorId: (input.advisorId || "").slice(0, 80),
-    toEmail: (input.toEmail || "").trim().slice(0, 160),
+    toEmail: (input.toEmail || "").trim().slice(0, 400),
     toName: (input.toName || "").trim().slice(0, 160),
     subject: (input.subject || "").trim().slice(0, 300),
     message: (input.message || "").slice(0, 8000),
@@ -5860,7 +6052,7 @@ export const previewAdvisorInboxMail = createServerFn({ method: "POST" })
 export const sendAdvisorInboxMail = createServerFn({ method: "POST" })
   .validator((input: { advisorId: string; toEmail: string; toName: string; subject: string; message: string; quote?: string; leadId?: string }) => ({
     advisorId: (input.advisorId || "").slice(0, 80),
-    toEmail: (input.toEmail || "").trim().slice(0, 160),
+    toEmail: (input.toEmail || "").trim().slice(0, 400),
     toName: (input.toName || "").trim().slice(0, 160),
     subject: (input.subject || "").trim().slice(0, 300),
     message: (input.message || "").trim().slice(0, 8000),

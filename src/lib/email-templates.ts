@@ -31,6 +31,7 @@ export type MailStep =
   | "lead_cdars"
   | "lead_cdars_intro"
   | "lead_wealth"
+  | "lead_year_end"
   | "lead_account_ready"
   | "invoice_advisor"
   | "inbox_note";
@@ -39,7 +40,7 @@ export function mailStepLabel(step: string) {
   return STEPS[step as MailStep]?.label || step;
 }
 
-export const ADVISOR_MAIL_STEPS = new Set<MailStep>(["lead_intro", "lead_application", "lead_promo", "lead_invite_reminder", "lead_extension", "lead_htr", "lead_htr_call", "lead_followup", "lead_promo_reminder", "lead_exclusive", "lead_exclusive_fdic", "lead_cdars", "lead_cdars_intro", "lead_wealth", "lead_account_ready", "invoice_advisor", "inbox_note", "portal_login"]);
+export const ADVISOR_MAIL_STEPS = new Set<MailStep>(["lead_intro", "lead_application", "lead_promo", "lead_invite_reminder", "lead_extension", "lead_htr", "lead_htr_call", "lead_followup", "lead_promo_reminder", "lead_exclusive", "lead_exclusive_fdic", "lead_cdars", "lead_cdars_intro", "lead_wealth", "lead_year_end", "lead_account_ready", "invoice_advisor", "inbox_note", "portal_login"]);
 
 export type MailAudience = "client" | "admin";
 
@@ -277,6 +278,14 @@ const STEPS: Record<MailStep, StepCopy> = {
     clientNext: "",
     adminSubject: "Brokered CD sent to {{name}}",
     adminLead: "A brokered CD introduction was sent to {{name}} ({{email}}).",
+  },
+  lead_year_end: {
+    label: "End-of-year promotion",
+    clientSubject: "Final Days: End-of-Year Promotional CD Rates",
+    clientLead: "",
+    clientNext: "",
+    adminSubject: "End-of-year promotion sent to {{name}}",
+    adminLead: "The end-of-year promotional CD letter was sent to {{name}} ({{email}}).",
   },
   lead_account_ready: {
     label: "Application and ID received",
@@ -528,7 +537,7 @@ export function renderStep(
   const subject = fill(input.copy?.subject ?? (audience === "client" ? item.clientSubject : item.adminSubject), name, input.email, company);
   const nextRaw = input.copy?.next ?? item.clientNext;
   const next = audience === "client" && nextRaw ? fill(nextRaw, name, input.email, company) : "";
-  const fullLetterStep = step === "lead_intro" || step === "lead_application" || step === "lead_promo" || step === "lead_invite_reminder" || step === "lead_extension" || step === "lead_htr" || step === "lead_htr_call" || step === "lead_followup" || step === "lead_promo_reminder" || step === "lead_exclusive" || step === "lead_exclusive_fdic" || step === "lead_cdars" || step === "lead_cdars_intro" || step === "lead_wealth" || step === "lead_account_ready" || step === "invoice_advisor";
+  const fullLetterStep = step === "lead_intro" || step === "lead_application" || step === "lead_promo" || step === "lead_invite_reminder" || step === "lead_extension" || step === "lead_htr" || step === "lead_htr_call" || step === "lead_followup" || step === "lead_promo_reminder" || step === "lead_exclusive" || step === "lead_exclusive_fdic" || step === "lead_cdars" || step === "lead_cdars_intro" || step === "lead_wealth" || step === "lead_year_end" || step === "lead_account_ready" || step === "invoice_advisor";
   const isFullLetter = fullLetterStep && audience === "client";
   const portalUrl = audience === "client" ? (fullLetterStep ? applicationUrl(input.portalUrl) : cleanPortalUrl(input.portalUrl)) : "";
   const lines = isFullLetter || input.extraHtml ? [] : input.detail.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -543,7 +552,7 @@ export function renderStep(
   const fullLetter = !isFullLetter
     ? ""
     : input.extraHtml ||
-      (step === "invoice_advisor" ? sampleInvoiceAdvisorLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_account_ready" ? sampleAccountReadyLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_wealth" ? sampleWealthIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars_intro" ? sampleCdarsIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars" ? sampleCdarsLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_exclusive_fdic" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone, "standard", input.trustCopy) : step === "lead_exclusive" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone, undefined, input.trustCopy) : step === "lead_promo_reminder" ? samplePromoReminderLetter(input.portalUrl, input.advisor, input.companyPhone, input.trustCopy) : step === "lead_followup" ? sampleFollowupLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr_call" ? sampleHtrCallLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr" ? sampleHtrLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_intro" ? sampleLeadLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_extension" ? sampleExtensionLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_promo" ? samplePromoLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_invite_reminder" ? sampleReminderLetter(input.portalUrl, input.advisor, input.companyPhone) : sampleApplicationLetter(input.portalUrl, input.advisor, input.companyPhone));
+      (step === "invoice_advisor" ? sampleInvoiceAdvisorLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_account_ready" ? sampleAccountReadyLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_year_end" ? sampleYearEndLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_wealth" ? sampleWealthIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars_intro" ? sampleCdarsIntroLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_cdars" ? sampleCdarsLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_exclusive_fdic" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone, "standard", input.trustCopy) : step === "lead_exclusive" ? sampleExclusiveLetter(input.portalUrl, input.advisor, input.companyPhone, undefined, input.trustCopy) : step === "lead_promo_reminder" ? samplePromoReminderLetter(input.portalUrl, input.advisor, input.companyPhone, input.trustCopy) : step === "lead_followup" ? sampleFollowupLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr_call" ? sampleHtrCallLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_htr" ? sampleHtrLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_intro" ? sampleLeadLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_extension" ? sampleExtensionLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_promo" ? samplePromoLetter(input.portalUrl, input.advisor, input.companyPhone) : step === "lead_invite_reminder" ? sampleReminderLetter(input.portalUrl, input.advisor, input.companyPhone) : sampleApplicationLetter(input.portalUrl, input.advisor, input.companyPhone));
   const chosenStyle = isFullLetter ? input.advisorStyle : input.transactionalStyle;
   return {
     step,
@@ -1215,7 +1224,7 @@ export function defaultApplicationCopy(input: { leadName: string; company: strin
     instruction: promo
       ? "Please use the button below to access your application. Once submitted, your advisor will coordinate the remaining account-opening process."
       : "Use the button below before the link expires.",
-    codeNote: "Enter this code on your application to apply the promotional rate.",
+    codeNote: "This code is already on the application when you use the button in this email. Enter it only if that link has expired and you start a new application, or if you open the application without this link.",
     followUp: promo
       ? "Please complete your application within the 48-hour validity period. If your link expires before you have an opportunity to complete the application, please contact us to request a new one."
       : "Please finish within 48 hours. If the link expires, ask your advisor for a new one.",
@@ -1820,7 +1829,7 @@ export function defaultFollowupCopy(): FollowupCopy {
     change: "We understand that financial plans and priorities can change. If the **10-month or 22-month term** is no longer what you are looking for, please let us know. We may have other promotional CD options available that better suit your needs.",
     other: "If you have decided not to proceed at this time, simply reply to this email so we can update our records accordingly. We appreciate the opportunity to assist you and would welcome the opportunity to reconnect in the future.",
     thanks: "Thank you for your time and consideration. We look forward to assisting you.",
-    codeNote: "Enter this code on the application to apply the promotional rate.",
+    codeNote: "This code is already on the application when you use the button in this email. Enter it only if that link has expired and you start a new application, or if you open the application without this link.",
     promoCode: "",
   };
 }
@@ -2026,6 +2035,104 @@ function samplePromoReminderLetter(portalUrl?: string, advisor?: MailAdvisor, co
     promoCode: makePromoCode(),
     link: base || "#",
     trustCopy,
+  }).html;
+}
+
+export function yearEndLetter(input: {
+  leadName: string;
+  company: string;
+  advisor?: MailAdvisor;
+  logo?: string | null;
+  portalUrl?: string;
+  companyPhone?: string;
+  promoCode?: string;
+  link?: string;
+}) {
+  const company = input.company.trim() || DEFAULT_COMPANY_NAME;
+  const name = input.leadName.trim() || "Client";
+  const subject = "Final Days: End-of-Year Promotional CD Rates";
+  const promoCode = (input.promoCode || "").trim();
+  const link = input.link?.trim() || "";
+  const logo = emailLogoSrc(input.logo, input.portalUrl);
+  const mark = logo
+    ? `<img src="${logo}" alt="${escapeHtml(company)}" height="32" style="display:block;height:32px;width:auto;border:0;">`
+    : `<span style="font-family:Arial, Helvetica, sans-serif; font-size:26px; font-weight:700; letter-spacing:1px; color:#ffffff;">${escapeHtml(company)}</span>`;
+  const sign = advisorSignature(input.advisor, company, { closing: "Best regards" });
+  const help = companyHelp(input.companyPhone);
+  const button = link ? mailButton(link, "Promotional CD Application", "8px 0 0") : "";
+  const codeBox = promoCode
+    ? `<p style="margin:18px 0 0 0; font-size:16px; line-height:22px; font-weight:700; color:#12315c;">Your Promotional Code:</p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:8px; background:#e7f3fb; border-left:4px solid #006fcf;"><tr><td style="padding:14px 18px;">
+        <p style="margin:0; font-size:22px; font-weight:700; letter-spacing:1px; color:#12315c;">${escapeHtml(promoCode)}</p>
+        <p style="margin:8px 0 0 0; font-size:14px; line-height:21px; color:#333333;">This code is already on the application when you use the button in this email. Enter it only if that link has expired and you start a new application, or if you open the application without this link.</p>
+      </td></tr></table>`
+    : "";
+  const text = [
+    `Dear ${name},`,
+    "As the year draws to a close, so does our exclusive End-of-Year High-Yield CD Promotion!",
+    "We wanted to reach out one more time to give you an opportunity to take advantage of the promotional rates we previously discussed before the offer comes to an end.",
+    "If you're still interested in moving forward, simply complete the promotional application below. Once received and processed, we can work toward establishing your account and locking in the applicable promotional rate before the promotion expires.",
+    "Ready to Get Started?",
+    "Promotional CD Application:",
+    link ? `Promotional CD Application: ${link}` : "",
+    promoCode ? `Your Promotional Code: ${promoCode}. This code is already on the application when you use the button in this email. Enter it only if that link has expired and you start a new application, or if you open the application without this link.` : "",
+    "Need a little extra time to transfer your funds? No problem!",
+    "If you need additional time to arrange funding, we can accommodate funding during the first week of the new year while preserving the promotional terms secured through your application.",
+    "We would be happy to help make the process as straightforward as possible so you don't miss out on this opportunity.",
+    "If you have any questions or would like assistance completing the application, simply reply to this email or give us a call at the 1-800 number listed below.",
+    "We appreciate your interest and would love to help you get the new year started with a great CD rate!",
+    sign.text,
+  ].filter(Boolean).join("\n\n");
+  const html = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0; padding:0; background:#f2f5f8; font-family:Arial, Helvetica, sans-serif; color:#1a1a1a;">
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">The End-of-Year High-Yield CD Promotion is closing. Complete the application to lock in the promotional rate.</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f2f5f8;"><tr><td align="center" style="padding:20px 10px;">
+    <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="max-width:640px; width:100%; background:#ffffff;">
+      <tr><td style="background:#006fcf; padding:16px 32px;">${mark}</td></tr>
+      <tr><td style="background:#12315c; height:4px; font-size:0; line-height:0;">&nbsp;</td></tr>
+      <tr><td style="padding:28px 36px 24px 36px;">
+        <p style="margin:0; font-size:13px; letter-spacing:1.2px; text-transform:uppercase; color:#006fcf; font-weight:700;">Promotional certificate</p>
+        <h1 style="margin:8px 0 0 0; font-size:26px; line-height:32px; color:#12315c;">End-of-Year High-Yield CD Promotion</h1>
+        <p style="margin:16px 0 0 0; font-size:15px; line-height:23px;">Dear ${escapeHtml(name)},</p>
+        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">As the year draws to a close, so does our exclusive <strong>End-of-Year High-Yield CD Promotion!</strong></p>
+        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">We wanted to reach out one more time to give you an opportunity to take advantage of the promotional rates we previously discussed before the offer comes to an end.</p>
+        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">If you're still interested in moving forward, simply complete the promotional application below. Once received and processed, we can work toward establishing your account and locking in the applicable promotional rate before the promotion expires.</p>
+        <p style="margin:22px 0 0 0; font-size:18px; line-height:24px; font-weight:700; color:#12315c;">Ready to Get Started?</p>
+        <p style="margin:14px 0 0 0; font-size:16px; line-height:22px; font-weight:700; color:#12315c;">Promotional CD Application:</p>
+        ${button}
+        ${codeBox}
+        <p style="margin:22px 0 0 0; font-size:16px; line-height:22px; font-weight:700; color:#12315c;">Need a little extra time to transfer your funds? No problem!</p>
+        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">If you need additional time to arrange funding, we can accommodate funding during the first week of the new year while preserving the promotional terms secured through your application.</p>
+        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">We would be happy to help make the process as straightforward as possible so you don't miss out on this opportunity.</p>
+        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">If you have any questions or would like assistance completing the application, simply reply to this email or give us a call at the 1-800 number listed below.</p>
+        <p style="margin:14px 0 0 0; font-size:15px; line-height:23px;">We appreciate your interest and would love to help you get the new year started with a great CD rate!</p>
+        <div style="margin:12px 0 0 0;">${sign.html}</div>
+      </td></tr>
+      <tr><td class="help-bar" style="background:#12315c; padding:18px 36px; color:#ffffff;">
+        <p style="margin:0 0 4px 0; font-size:14px; font-weight:700; color:#ffffff;">We’re here to help.</p>
+        <p style="margin:0; font-size:14px; line-height:21px; color:#ffffff;">For assistance or to speak with a representative, ${help}</p>
+      </td></tr>
+      <tr><td style="padding:16px 36px 22px 36px; background:#f7fbfe;">
+        <p style="margin:0; font-size:11px; line-height:16px; color:#5a6a7a;">The application link expires 48 hours after this email is sent. Promotional rates are subject to availability and may change. A penalty may be imposed for early withdrawal.</p>
+        <p style="margin:8px 0 0 0; font-size:11px; line-height:16px; color:#8a9aaa;">${companyCredit(company)}</p>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body></html>`;
+  return { subject, text, html };
+}
+
+function sampleYearEndLetter(portalUrl?: string, advisor?: MailAdvisor, companyPhone?: string) {
+  const base = applicationUrl(portalUrl);
+  return yearEndLetter({
+    leadName: "Jonah Hale",
+    company: DEFAULT_COMPANY_NAME,
+    portalUrl,
+    advisor,
+    companyPhone,
+    promoCode: makePromoCode(),
+    link: base || "#",
   }).html;
 }
 
@@ -2254,7 +2361,7 @@ export function defaultExclusiveCopy(name = "Promo rates 250+"): ExclusiveCopy {
     start: "**To get started, simply reply to this email with the approximate amount you are considering depositing and your preferred CD term ({{termChoice}}).** I can then walk you through the next steps and assist with getting your application underway.",
     urge: "Promotional rates are subject to availability and may change during the offer period, so I encourage you to reach out while the current promotion is available.",
     closing: "I look forward to helping you take advantage of this opportunity.",
-    codeNote: "Enter this code on the application to apply the promotional rate.",
+    codeNote: "This code is already on the application when you use the button in this email. Enter it only if that link has expired and you start a new application, or if you open the application without this link.",
     promoCode: "",
     disclosures: "**Annual Percentage Yield (APY):** The advertised APYs reflect the annualized yield based on the applicable interest rate and compounding method. The total promotional APY is determined by the qualifying deposit amount and applicable promotional terms.\n\n**Interest Rate:** The interest rate is fixed for the selected CD term, subject to the applicable account agreement and promotional terms.\n\n**Early Withdrawal Penalty:** An early withdrawal penalty applies to withdrawals made before maturity. The applicable penalty is described in the account agreement and Truth in Savings disclosures. Early withdrawal may reduce earnings.\n\n**Minimum Deposit:** A minimum opening deposit of {{minimum}} in qualifying new funds is required.\n\n**Promotional Eligibility:** The promotional offer is available to qualifying new clients from {{window}}. Applicable deposit requirements and promotional eligibility must be satisfied.\n\n**FDIC Coverage:** FDIC insurance is subject to applicable coverage limits and ownership rules. Deposits held in the same ownership category at the same insured institution are generally aggregated.\n\nPlease review the applicable account agreement and Truth in Savings disclosures for complete account terms and conditions.",
   };

@@ -663,6 +663,12 @@ export async function previewInboxLetter(
   };
 }
 
+function inboxRecipients(value: string) {
+  const addresses = [...new Set(value.split(/[,;]+/).map((item) => item.trim().toLowerCase()).filter(Boolean))];
+  if (!addresses.length || addresses.some((item) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item))) return "";
+  return addresses.join(", ");
+}
+
 export async function sendInboxMail(
   sql: Sql,
   input: { advisorId: string; toEmail: string; toName: string; subject: string; message: string; quote?: string; leadId?: string },
@@ -673,8 +679,8 @@ export async function sendInboxMail(
   `;
   const advisor = advisors[0];
   if (!advisor?.mailbox.trim()) throw new Error("This advisor has no verified mailbox to send from.");
-  const to = input.toEmail.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error("Enter a valid recipient.");
+  const to = inboxRecipients(input.toEmail);
+  if (!to) throw new Error("Enter a valid recipient.");
   const subject = input.subject.trim().slice(0, 300);
   const message = input.message.trim().slice(0, 8000);
   if (!subject || !message) throw new Error("Add a subject and a message.");
