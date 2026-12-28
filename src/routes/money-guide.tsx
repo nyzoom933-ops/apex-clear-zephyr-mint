@@ -1,31 +1,24 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useBrand } from "@/components/site-header";
-import { getBrokeredOffers, getPromo } from "@/lib/admin.functions";
+import { getPromo } from "@/lib/admin.functions";
 import { amountRange, formatBonus, type PromoOffer } from "@/lib/promo";
-import { WEALTH_OFFERS, type WealthOffer } from "@/lib/wealth-letter";
 
 export const Route = createFileRoute("/money-guide")({
   loader: async () => {
-    const empty = { intro: "", protection: "", finePrint: "", startsOn: "", endsOn: "", tiers: [] } satisfies PromoOffer;
-    let offer = empty;
-    let offers: WealthOffer[] = [];
     try {
-      offer = await getPromo();
+      return { offer: await getPromo() };
     } catch {
-      offer = empty;
+      return { offer: { intro: "", protection: "", finePrint: "", startsOn: "", endsOn: "", tiers: [] } satisfies PromoOffer };
     }
-    try {
-      offers = await getBrokeredOffers();
-    } catch {
-      offers = [];
-    }
-    return { offer, offers };
   },
   head: () => ({
     meta: [
-      { title: "Brokered CD rates" },
-      { name: "description", content: "Brokered certificates of deposit from leading banks, with a new-client rate calculator." },
+      { title: "Brokered CD rates by firm" },
+      { name: "description", content: "Compare brokered CD rates, add the new-client bonus, and see the final rate." },
+    ],
+    links: [
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,560;8..60,650&display=swap" },
     ],
   }),
   component: MoneyGuidePage,
@@ -91,8 +84,7 @@ function money(value: number) {
 
 function MoneyGuidePage() {
   const brand = useBrand();
-  const { offer, offers } = Route.useLoaderData();
-  const cards = offers.length ? offers : WEALTH_OFFERS;
+  const { offer } = Route.useLoaderData();
   const company = brand.companyName || "Wealth";
   const phone = brand.companyPhone?.trim() || "";
   const tel = phone.replace(/[^\d+]/g, "");
@@ -136,78 +128,29 @@ function MoneyGuidePage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f2f5f8] font-[Arial,Helvetica,sans-serif] text-[#1a1a1a]">
-      <header className="border-b border-[#d6e4ef] bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-4">
+    <main className="min-h-screen bg-white text-[#1c2430]">
+      <header className="border-b border-[#e6ebf1]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
           <Link to="/money-guide" className="flex min-w-0 items-center">
-            {brand.logo ? <img src={brand.logo} alt={company} className="h-9 w-auto max-w-[200px] object-contain" /> : <span className="text-[22px] font-bold tracking-wide text-[#006fcf]">{company.toUpperCase()}</span>}
+            {brand.logo ? <img src={brand.logo} alt={company} className="h-9 w-auto max-w-[200px] object-contain" /> : <span className="font-semibold text-[#16324f]">{company}</span>}
           </Link>
-          <nav className="flex flex-wrap justify-end gap-4 text-sm font-bold text-[#12315c]">
-            <a href="#offers">Rates</a>
-            <a href="#final">Calculator</a>
+          <nav className="flex gap-4 text-sm font-semibold text-[#2b6cb0]">
+            <a href="#rates">Rates</a>
+            <a href="#final">Final rate</a>
+            <a href="#costs">Costs</a>
             <Link to="/brokered-cds">Our banks</Link>
-            {phone ? <a href={`tel:${tel}`}>{phone}</a> : null}
           </nav>
         </div>
       </header>
-      <div className="h-1 bg-[#12315c]" />
-      <article className="mx-auto grid max-w-5xl gap-8 bg-white px-5 py-8 sm:px-8">
-        <section className="bg-[#12315c] px-6 py-6 text-white sm:px-8">
-          <h1 className="text-[26px] leading-8 font-bold">Solutions today.<br />Security for tomorrow.</h1>
-        </section>
-        <section className="bg-[#f7fbfe] px-6 py-4 sm:px-8">
-          <p className="text-[15px] leading-6 text-[#1d8ece]">We help you grow, preserve and transition wealth with confidence, so you can focus on what matters most.</p>
-        </section>
-        <section className="grid gap-3 text-[15px] leading-6 text-[#3d3d3d]">
-          <p>Certificates of deposit can suit cash you want to keep safe, with a stated rate and a set term. A brokered CD is issued by a bank and held through a brokerage. You can often sell it before maturity. The price that day can be higher or lower than what you paid.</p>
-          <p>The cards below are the brokered rates {company} is showing now. Further down, five large brokers are set side by side, and the calculator adds the new-client bonus.</p>
-        </section>
-        <section>
-          <p className="text-xs font-bold tracking-[0.08em] text-[#1d8ece] uppercase">What we offer</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            {[
-              ["Personalized wealth strategy", "Planning across investments, cash you may need soon, and longer-term goals."],
-              ["Banking and cash", "Deposit and savings choices arranged around how you spend."],
-              ["Income planning", "Fixed rates and other income ideas aimed at keeping capital intact."],
-            ].map(([title, body]) => (
-              <div key={title} className="border-t-[3px] border-[#006fcf] bg-[#f7fbfe] px-4 py-4">
-                <p className="text-sm font-bold text-[#12315c]">{title}</p>
-                <p className="mt-2 text-xs leading-5 text-[#3d3d3d]">{body}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="bg-[#12315c] px-6 py-4 text-lg font-bold text-white">Strength. Stability. Stewardship.</section>
-        <section id="offers">
-          <p className="text-xs font-bold tracking-[0.08em] text-[#1d8ece] uppercase">Brokered CD rates</p>
-          <h2 className="mt-1 text-[22px] leading-7 font-bold text-[#12315c]">Rates from other banks</h2>
-          <p className="mt-1 text-[13px] text-[#5a6a7a]">Rates shown as provided. Confirm the current rate before you open an account.</p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {cards.map((card) => (
-              <div key={card.id} className="border border-[#d6e4ef]">
-                <p className="bg-[#006fcf] px-3 py-2.5 text-center text-sm font-bold tracking-wide text-white">{card.bank}</p>
-                <div className="bg-[#f7fbfe] px-3 pt-4 text-center">
-                  <p className="text-[32px] leading-9 font-bold text-[#12315c]">{card.apy.replace(/\s*APY/i, "")}</p>
-                  <p className="font-bold tracking-[1px] text-[#006fcf]">APY</p>
-                  <p className="mt-2 pb-4 text-xs leading-5 text-[#3d3d3d]">
-                    {card.badge ? <span className="font-bold text-[#006fcf]">{card.badge}<br /></span> : null}
-                    {[card.term, card.minimum, card.member].filter(Boolean).map((line) => <span key={line} className="block">{line}</span>)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h2 className="text-base font-bold text-[#12315c]">Why look at a brokered CD through {company}?</h2>
-          <ul className="mt-3 grid gap-1 text-sm leading-6 text-[#3d3d3d]">
-            {["A named advisor while you compare terms", "Fixed-rate CDs from leading U.S. banks", "FDIC-eligible deposits, within the usual limits", "A new-client bonus on qualifying amounts"].map((item) => <li key={item}>✓ {item}</li>)}
-          </ul>
-          <p className="mt-3 text-[11px] leading-4 text-[#5a6a7a]">Rates change. APY means annual percentage yield. Confirm the rate, the term, and whether the bank can end the CD early. FDIC insurance depends on the issuing bank, the owner, and the ownership category.</p>
-        </section>
+      <article className="mx-auto grid max-w-5xl gap-10 px-5 py-10">
+        <header className="max-w-3xl">
+          <p className="text-sm text-[#64748b]">Guides · Brokered CDs and bank CDs</p>
+          <h1 className="mt-3 text-4xl leading-tight font-semibold tracking-tight text-[#122033]" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by firm, December 2026</h1>
+          <p className="mt-5 text-[17px] leading-8">Updated December 26, 2026. Pick a firm and a term in the table. The calculator adds the new-client bonus from this desk, when one applies, and shows the final rate in dollars.</p>
+        </header>
         <section id="rates">
-          <h2 className="text-[22px] leading-7 font-bold text-[#12315c]">How five brokers compare</h2>
-          <p className="mt-2 text-sm leading-6 text-[#5a6a7a]">These are public lists from late December 2026, not the cards above. Turn firms and terms on or off. Click a rate to use it in the calculator. “No entry” cannot be selected.</p>
+          <h2 className="text-3xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by term and firm</h2>
+          <p className="mt-3 text-sm leading-6 text-[#475569]">Turn firms and terms on or off. Click a rate to use it in the calculator. “No entry” cannot be selected.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {FIRMS.map((firm) => (
               <button key={firm} type="button" onClick={() => toggle(firms, firm, FIRMS, setFirms)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${firms.includes(firm) ? "border-[#2b6cb0] bg-[#2b6cb0] text-white" : "border-[#d5dee8] text-[#64748b]"}`}>{firm}</button>
@@ -397,8 +340,9 @@ function MoneyGuidePage() {
             ))}
           </div>
         </section>
-        <section className="bg-[#12315c] px-5 py-4 text-[11px] leading-4 text-white">
-          <p>{company} banking products and services are subject to approval. Eligible deposits are insured by the FDIC up to $250,000 per depositor, per insured bank, per ownership category. Brokered CDs are obligations of the issuing bank, not of {company}. This page is general information, not an offer to open an account. The banks this desk places are on the <Link to="/brokered-cds" className="font-bold underline">brokered CD page</Link>.</p>
+        <section className="bg-[#f7fafc] p-5 text-sm leading-6 text-[#334155]">
+          <h2 className="text-lg font-semibold text-[#122033]">Sources</h2>
+          <p className="mt-2">Public CD lists read in late December 2026. The additional rate comes from the new-client promotion saved in this desk. {company} is not affiliated with the five brokers. This is general information, not a quote or investment advice. The banks this desk places are on the <Link to="/brokered-cds" className="font-semibold text-[#2b6cb0]">brokered CD page</Link>.</p>
         </section>
       </article>
     </main>
