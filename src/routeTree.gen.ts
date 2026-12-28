@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ApplicationRouteImport } from './routes/application'
+import { Route as BrokeredCdsRouteImport } from './routes/brokered-cds'
 import { Route as CallRouteImport } from './routes/call'
 import { Route as EmailLogoRouteImport } from './routes/email-logo'
 import { Route as LoginRouteImport } from './routes/login'
@@ -38,6 +39,11 @@ const AdminRoute = AdminRouteImport.update({
 const ApplicationRoute = ApplicationRouteImport.update({
   id: '/application',
   path: '/application',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BrokeredCdsRoute = BrokeredCdsRouteImport.update({
+  id: '/brokered-cds',
+  path: '/brokered-cds',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CallRoute = CallRouteImport.update({
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/application': typeof ApplicationRoute
+  '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
   '/email-logo': typeof EmailLogoRoute
   '/login': typeof LoginRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/application': typeof ApplicationRoute
+  '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
   '/email-logo': typeof EmailLogoRoute
   '/login': typeof LoginRoute
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/application': typeof ApplicationRoute
+  '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
   '/email-logo': typeof EmailLogoRoute
   '/login': typeof LoginRoute
@@ -159,6 +168,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/application'
+    | '/brokered-cds'
     | '/call'
     | '/email-logo'
     | '/login'
@@ -176,6 +186,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/application'
+    | '/brokered-cds'
     | '/call'
     | '/email-logo'
     | '/login'
@@ -193,6 +204,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/application'
+    | '/brokered-cds'
     | '/call'
     | '/email-logo'
     | '/login'
@@ -211,6 +223,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   ApplicationRoute: typeof ApplicationRoute
+  BrokeredCdsRoute: typeof BrokeredCdsRoute
   CallRoute: typeof CallRoute
   EmailLogoRoute: typeof EmailLogoRoute
   LoginRoute: typeof LoginRoute
@@ -246,6 +259,13 @@ declare module '@tanstack/react-router' {
       path: '/application'
       fullPath: '/application'
       preLoaderRoute: typeof ApplicationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/brokered-cds': {
+      id: '/brokered-cds'
+      path: '/brokered-cds'
+      fullPath: '/brokered-cds'
+      preLoaderRoute: typeof BrokeredCdsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/call': {
@@ -339,6 +359,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   ApplicationRoute: ApplicationRoute,
+  BrokeredCdsRoute: BrokeredCdsRoute,
   CallRoute: CallRoute,
   EmailLogoRoute: EmailLogoRoute,
   LoginRoute: LoginRoute,
