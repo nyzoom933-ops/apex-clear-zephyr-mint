@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useBrand } from "@/components/site-header";
 import { getPromo } from "@/lib/admin.functions";
-import { amountRange, formatBonus, matchTier, parseDollarAmount, type PromoOffer } from "@/lib/promo";
+import { amountRange, formatBonus, type PromoOffer } from "@/lib/promo";
 
 export const Route = createFileRoute("/money-guide")({
   loader: async () => {
@@ -91,9 +91,8 @@ function MoneyGuidePage() {
   const [firms, setFirms] = useState(FIRMS);
   const [terms, setTerms] = useState(RATES.map((row) => row[0]));
   const [picked, setPicked] = useState({ firm: "Morgan Stanley", term: "12 months", rate: "5.00%" });
-  const [amountText, setAmountText] = useState("100,000");
+  const [tierId, setTierId] = useState("");
   const [newClient, setNewClient] = useState(true);
-  const [bonusChoice, setBonusChoice] = useState("auto");
   const visibleRates = useMemo(() => RATES.filter((row) => terms.includes(row[0])), [terms]);
   const firmIndexes = FIRMS.map((firm, index) => firms.includes(firm) ? index : -1).filter((index) => index >= 0);
   const active = useMemo(() => {
@@ -108,19 +107,14 @@ function MoneyGuidePage() {
     }
     return picked;
   }, [firms, terms, picked]);
-  const amount = parseDollarAmount(amountText);
+  const selectedTier = offer.tiers.find((tier) => tier.id === tierId) || offer.tiers[0] || null;
+  const amount = selectedTier?.minAmount ?? 100000;
   const months = TERM_MONTHS[active.term] || 12;
   const base = Number(active.rate.replace(/[^0-9.]/g, "")) || 0;
-  const autoTier = newClient && amount != null ? matchTier(offer, months, amount) : null;
-  const chosenTier = !newClient || bonusChoice === "none"
-    ? null
-    : bonusChoice === "auto"
-      ? autoTier
-      : offer.tiers.find((tier) => tier.id === bonusChoice) || null;
-  const bonus = chosenTier?.bonusPercent || 0;
+  const bonus = newClient && selectedTier ? selectedTier.bonusPercent : 0;
   const finalRate = base + bonus;
   const years = months / 12;
-  const principal = amount ?? 0;
+  const principal = amount;
   const baseInterest = principal * (base / 100) * years;
   const finalInterest = principal * (finalRate / 100) * years;
 
@@ -137,7 +131,9 @@ function MoneyGuidePage() {
     <main className="min-h-screen bg-white text-[#1c2430]">
       <header className="border-b border-[#e6ebf1]">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <Link to="/money-guide" className="font-semibold text-[#16324f]">{company}</Link>
+          <Link to="/money-guide" className="flex min-w-0 items-center">
+            {brand.logo ? <img src={brand.logo} alt={company} className="h-9 w-auto max-w-[200px] object-contain" /> : <span className="font-semibold text-[#16324f]">{company}</span>}
+          </Link>
           <nav className="flex gap-4 text-sm font-semibold text-[#2b6cb0]">
             <a href="#rates">Rates</a>
             <a href="#final">Final rate</a>
@@ -209,7 +205,7 @@ function MoneyGuidePage() {
                   </thead>
                   <tbody>
                     {offer.tiers.map((tier) => (
-                      <tr key={tier.id} className={`border-b border-[#eef2f6] ${chosenTier?.id === tier.id ? "bg-[#e8f2fb]" : ""}`}>
+                      <tr key={tier.id} className={`border-b border-[#eef2f6] ${selectedTier?.id === tier.id && newClient ? "bg-[#e8f2fb]" : ""}`}>
                         <td className="px-3 py-2">{amountRange(tier)}</td>
                         <td className="px-3 py-2">{tier.months.map((month) => `${month} mo`).join(", ")}</td>
                         <td className="px-3 py-2 font-semibold text-[#16324f]">{formatBonus(tier.bonusPercent)}</td>
@@ -219,20 +215,20 @@ function MoneyGuidePage() {
                 </table>
               </div>
             ) : <p className="mt-3 text-sm text-[#64748b]">No new-client bonus is saved in the desk yet. The calculator still shows the published rate.</p>}
-            <label className="mt-4 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={newClient} onChange={(event) => setNewClient(event.target.checked)} /> Apply the new-client bonus</label>
-            <label className="mt-3 block text-sm font-semibold">Amount
-              <input className="mt-1 w-full border border-[#d5dee8] bg-white px-3 py-2 font-normal" value={amountText} inputMode="decimal" onChange={(event) => setAmountText(event.target.value)} />
-            </label>
+            <p className="mt-4 text-sm font-semibold">Amount</p>
             {offer.tiers.length ? (
-              <label className="mt-3 block text-sm font-semibold">Additional rate
-                <select className="mt-1 w-full border border-[#d5dee8] bg-white px-3 py-2 font-normal" value={bonusChoice} onChange={(event) => setBonusChoice(event.target.value)}>
-                  <option value="auto">Match the amount and term</option>
-                  <option value="none">No additional rate</option>
-                  {offer.tiers.map((tier) => <option key={tier.id} value={tier.id}>{formatBonus(tier.bonusPercent)} · {amountRange(tier)} · {tier.months.join(", ")} mo</option>)}
-                </select>
-              </label>
-            ) : null}
-            {newClient && bonusChoice === "auto" && !autoTier && offer.tiers.length ? <p className="mt-2 text-xs leading-5 text-[#64748b]">No bonus band matches {active.term} at this amount. Choose a band above, or the final rate stays at the published yield.</p> : null}
+              <div className="mt-2 flex flex-wrap gap-2">
+                {offer.tiers.map((tier) => {
+                  const on = newClient && selectedTier?.id === tier.id;
+                  return (
+                    <button key={tier.id} type="button" onClick={() => { setTierId(tier.id); setNewClient(true); }} className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${on ? "border-[#16324f] bg-[#16324f] text-white" : "border-[#d5dee8] bg-white text-[#16324f]"}`}>
+                      {amountRange(tier)} · {formatBonus(tier.bonusPercent)}
+                    </button>
+                  );
+                })}
+                <button type="button" onClick={() => setNewClient(false)} className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${newClient ? "border-[#d5dee8] bg-white text-[#64748b]" : "border-[#16324f] bg-[#16324f] text-white"}`}>Published rate only</button>
+              </div>
+            ) : <p className="mt-2 text-sm text-[#64748b]">No amount bands are saved yet. The calculator uses $100,000.</p>}
           </div>
           <div className="bg-[#16324f] p-5 text-white">
               <p className="text-xs font-bold tracking-[0.14em] text-[#90cdf4] uppercase">{active.firm} · {active.term}</p>
@@ -252,9 +248,9 @@ function MoneyGuidePage() {
                 </div>
               </div>
               <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
-                <div><dt className="text-white/70">Interest at the published rate</dt><dd className="text-lg font-semibold">{amount == null ? "—" : money(baseInterest)}</dd></div>
-                <div><dt className="text-white/70">Interest at the final rate</dt><dd className="text-lg font-semibold">{amount == null ? "—" : money(finalInterest)}</dd></div>
-                <div><dt className="text-white/70">Extra from the new-client rate</dt><dd className="text-lg font-semibold">{amount == null ? "—" : money(finalInterest - baseInterest)}</dd></div>
+                <div><dt className="text-white/70">Interest at the published rate</dt><dd className="text-lg font-semibold">{money(baseInterest)}</dd></div>
+                <div><dt className="text-white/70">Interest at the final rate</dt><dd className="text-lg font-semibold">{money(finalInterest)}</dd></div>
+                <div><dt className="text-white/70">Extra from the new-client rate</dt><dd className="text-lg font-semibold">{money(finalInterest - baseInterest)}</dd></div>
                 <div><dt className="text-white/70">Over the full term</dt><dd className="text-lg font-semibold">{years === 1 ? "1 year" : `${years} years`}</dd></div>
               </dl>
               <p className="mt-4 text-xs leading-5 text-white/70">Simple interest on the amount you enter, held to the end of the term. This is not a quote.</p>

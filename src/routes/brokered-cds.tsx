@@ -56,7 +56,9 @@ function BrokeredCdsPage() {
     <main className="min-h-screen bg-white text-[#1a1a1a]">
       <header className="border-b border-[#e6e6e6]">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <p className="text-lg font-bold tracking-wide text-[#00a0df]">{company.toUpperCase()}</p>
+          <a href="/brokered-cds" className="flex min-w-0 items-center">
+            {brand.logo ? <img src={brand.logo} alt={company} className="h-9 w-auto max-w-[200px] object-contain" /> : <p className="text-lg font-bold tracking-wide text-[#00a0df]">{company.toUpperCase()}</p>}
+          </a>
           <nav className="flex items-center gap-4 text-sm font-semibold">
             <a className="text-[#5b6770]" href="/money-guide">Money guide</a>
             {phone ? <a className="text-[#00a0df]" href={`tel:${tel}`}>{phone}</a> : null}
