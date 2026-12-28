@@ -16,6 +16,7 @@ import { Route as BrokeredCdsRouteImport } from './routes/brokered-cds'
 import { Route as CallRouteImport } from './routes/call'
 import { Route as EmailLogoRouteImport } from './routes/email-logo'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as MoneyGuideRouteImport } from './routes/money-guide'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PortalRouteImport } from './routes/portal'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -59,6 +60,11 @@ const EmailLogoRoute = EmailLogoRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MoneyGuideRoute = MoneyGuideRouteImport.update({
+  id: '/money-guide',
+  path: '/money-guide',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -115,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/call': typeof CallRoute
   '/email-logo': typeof EmailLogoRoute
   '/login': typeof LoginRoute
+  '/money-guide': typeof MoneyGuideRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/call': typeof CallRoute
   '/email-logo': typeof EmailLogoRoute
   '/login': typeof LoginRoute
+  '/money-guide': typeof MoneyGuideRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/call': typeof CallRoute
   '/email-logo': typeof EmailLogoRoute
   '/login': typeof LoginRoute
+  '/money-guide': typeof MoneyGuideRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -172,6 +181,7 @@ export interface FileRouteTypes {
     | '/call'
     | '/email-logo'
     | '/login'
+    | '/money-guide'
     | '/onboarding'
     | '/portal'
     | '/reset-password'
@@ -190,6 +200,7 @@ export interface FileRouteTypes {
     | '/call'
     | '/email-logo'
     | '/login'
+    | '/money-guide'
     | '/onboarding'
     | '/portal'
     | '/reset-password'
@@ -208,6 +219,7 @@ export interface FileRouteTypes {
     | '/call'
     | '/email-logo'
     | '/login'
+    | '/money-guide'
     | '/onboarding'
     | '/portal'
     | '/reset-password'
@@ -227,6 +239,7 @@ export interface RootRouteChildren {
   CallRoute: typeof CallRoute
   EmailLogoRoute: typeof EmailLogoRoute
   LoginRoute: typeof LoginRoute
+  MoneyGuideRoute: typeof MoneyGuideRoute
   OnboardingRoute: typeof OnboardingRoute
   PortalRoute: typeof PortalRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -287,6 +300,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/money-guide': {
+      id: '/money-guide'
+      path: '/money-guide'
+      fullPath: '/money-guide'
+      preLoaderRoute: typeof MoneyGuideRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding': {
@@ -363,6 +383,7 @@ const rootRouteChildren: RootRouteChildren = {
   CallRoute: CallRoute,
   EmailLogoRoute: EmailLogoRoute,
   LoginRoute: LoginRoute,
+  MoneyGuideRoute: MoneyGuideRoute,
   OnboardingRoute: OnboardingRoute,
   PortalRoute: PortalRoute,
   ResetPasswordRoute: ResetPasswordRoute,

@@ -57,7 +57,10 @@ function BrokeredCdsPage() {
       <header className="border-b border-[#e6e6e6]">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
           <p className="text-lg font-bold tracking-wide text-[#00a0df]">{company.toUpperCase()}</p>
-          {phone ? <a className="text-sm font-semibold text-[#00a0df]" href={`tel:${tel}`}>{phone}</a> : null}
+          <nav className="flex items-center gap-4 text-sm font-semibold">
+            <a className="text-[#5b6770]" href="/money-guide">Money guide</a>
+            {phone ? <a className="text-[#00a0df]" href={`tel:${tel}`}>{phone}</a> : null}
+          </nav>
         </div>
       </header>
       <article className="mx-auto grid max-w-5xl gap-12 px-5 py-10">

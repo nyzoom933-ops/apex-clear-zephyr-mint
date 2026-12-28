@@ -1,0 +1,354 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useBrand } from "@/components/site-header";
+import { getPromo } from "@/lib/admin.functions";
+import { amountRange, formatBonus, matchTier, parseDollarAmount, type PromoOffer } from "@/lib/promo";
+
+export const Route = createFileRoute("/money-guide")({
+  loader: async () => {
+    try {
+      return { offer: await getPromo() };
+    } catch {
+      return { offer: { intro: "", protection: "", finePrint: "", startsOn: "", endsOn: "", tiers: [] } satisfies PromoOffer };
+    }
+  },
+  head: () => ({
+    meta: [
+      { title: "Brokered CD rates by firm" },
+      { name: "description", content: "Compare brokered CD rates, add the new-client bonus, and see the final rate." },
+    ],
+    links: [
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,560;8..60,650&display=swap" },
+    ],
+  }),
+  component: MoneyGuidePage,
+});
+
+const FIRMS = ["Edward Jones", "Fidelity", "Morgan Stanley", "Schwab", "Vanguard"];
+const RATES = [
+  ["3 months", "4.40%", "4.50%", "4.63%", "4.53%", "4.50%"],
+  ["6 months", "4.65%", "4.65%", "4.81%", "4.65%", "4.60%"],
+  ["9 months", "4.80%", "4.80%", "4.98%", "4.83%", "4.80%"],
+  ["12 months", "4.90%", "4.90%", "5.00%", "4.90%", "4.95%"],
+  ["18 months", "4.95%", "no entry", "5.00%", "5.00%", "5.05%"],
+  ["2 years", "4.95%", "5.05%", "5.00%", "5.05%", "5.10%"],
+  ["3 years", "5.05%", "5.15%", "5.10%", "no entry", "5.20%"],
+  ["4 years", "5.15%", "no entry", "5.15%", "no entry", "5.35%"],
+  ["5 years", "5.10%", "5.40%", "5.15%", "no entry", "5.40%"],
+];
+const TERM_MONTHS: Record<string, number> = {
+  "3 months": 3,
+  "6 months": 6,
+  "9 months": 9,
+  "12 months": 12,
+  "18 months": 18,
+  "2 years": 24,
+  "3 years": 36,
+  "4 years": 48,
+  "5 years": 60,
+};
+const FEES = [
+  ["Edward Jones", "Markup inside the price", "Up to 2%", "Up to 0.75%"],
+  ["Fidelity", "$0", "$1 per $1,000, $250 at most", "$1 per $1,000, $250 at most"],
+  ["Morgan Stanley", "No separate charge shown", "Markup, ask for it", "Markdown, ask for it"],
+  ["Schwab", "$0", "$1 per $1,000, $10 to $250", "$1 per $1,000, $10 to $250"],
+  ["Vanguard", "$0", "$1 per $1,000, $250 at most", "No commission"],
+];
+const CASH = [
+  ["Edward Jones", "Edward Jones Money Market Fund, Investment Shares", "3.49%", "$3,490"],
+  ["Fidelity", "Fidelity, SPAXX money market fund", "3.79%", "$3,790"],
+  ["Morgan Stanley", "Morgan Stanley U.S. Government Money Market Trust", "3.76%", "$3,760"],
+  ["Schwab", "Schwab, SWVXX money market fund", "4.02%", "$4,020"],
+  ["Vanguard", "Vanguard Cash Plus Account", "3.75%", "$3,750"],
+];
+const CALLABLE = [
+  ["12 months", "4.90%", "4.85%", "$50"],
+  ["2 years", "5.05%", "5.00%", "$50"],
+  ["5 years", "5.40%", "5.10%", "$300"],
+];
+const QUESTIONS = [
+  ["Which terms pay the most right now?", "The longer ones. On these lists, 5-year CDs run from 5.10% to 5.40%, and 3-month CDs from 4.40% to 4.63%. A longer term can also mean a larger loss if you have to sell after rates have risen."],
+  ["Are CDs from a broker insured?", "Yes, by the bank that issues the CD, generally up to $250,000 per depositor, per bank, per ownership category. The brokerage name does not provide that insurance. Other deposits you already hold at the same bank count toward the limit."],
+  ["Is a brokered CD the same as a bank CD?", "No. A brokered CD can be sold to another buyer at that day’s price, which can be more or less than you paid. A bank CD usually charges a set penalty, counted in days of interest, if you leave early."],
+  ["What should I ask before I buy?", "Can the bank end it early? Is this a new CD or an older one? What is the yield after every cost? What does a Treasury of the same length pay?"],
+];
+
+function percent(value: number) {
+  const digits = Math.round(value * 1000) % 10 === 0 ? 2 : 3;
+  return `${value.toFixed(digits)}%`;
+}
+
+function money(value: number) {
+  return value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+
+function MoneyGuidePage() {
+  const brand = useBrand();
+  const { offer } = Route.useLoaderData();
+  const company = brand.companyName || "Wealth";
+  const phone = brand.companyPhone?.trim() || "";
+  const tel = phone.replace(/[^\d+]/g, "");
+  const [firms, setFirms] = useState(FIRMS);
+  const [terms, setTerms] = useState(RATES.map((row) => row[0]));
+  const [picked, setPicked] = useState({ firm: "Morgan Stanley", term: "12 months", rate: "5.00%" });
+  const [amountText, setAmountText] = useState("100,000");
+  const [newClient, setNewClient] = useState(true);
+  const [bonusChoice, setBonusChoice] = useState("auto");
+  const visibleRates = useMemo(() => RATES.filter((row) => terms.includes(row[0])), [terms]);
+  const firmIndexes = FIRMS.map((firm, index) => firms.includes(firm) ? index : -1).filter((index) => index >= 0);
+  const active = useMemo(() => {
+    const stillVisible = firms.includes(picked.firm) && terms.includes(picked.term) && picked.rate !== "no entry";
+    if (stillVisible) return picked;
+    for (const row of RATES) {
+      if (!terms.includes(row[0])) continue;
+      for (let index = 0; index < FIRMS.length; index += 1) {
+        if (!firms.includes(FIRMS[index]) || row[index + 1] === "no entry") continue;
+        return { firm: FIRMS[index], term: row[0], rate: row[index + 1] };
+      }
+    }
+    return picked;
+  }, [firms, terms, picked]);
+  const amount = parseDollarAmount(amountText);
+  const months = TERM_MONTHS[active.term] || 12;
+  const base = Number(active.rate.replace(/[^0-9.]/g, "")) || 0;
+  const autoTier = newClient && amount != null ? matchTier(offer, months, amount) : null;
+  const chosenTier = !newClient || bonusChoice === "none"
+    ? null
+    : bonusChoice === "auto"
+      ? autoTier
+      : offer.tiers.find((tier) => tier.id === bonusChoice) || null;
+  const bonus = chosenTier?.bonusPercent || 0;
+  const finalRate = base + bonus;
+  const years = months / 12;
+  const principal = amount ?? 0;
+  const baseInterest = principal * (base / 100) * years;
+  const finalInterest = principal * (finalRate / 100) * years;
+
+  function chooseRate(firm: string, term: string, rate: string) {
+    setPicked({ firm, term, rate });
+  }
+
+  function toggle(list: string[], value: string, all: string[], setList: (next: string[]) => void) {
+    const next = list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+    setList(next.length ? next : all);
+  }
+
+  return (
+    <main className="min-h-screen bg-white text-[#1c2430]">
+      <header className="border-b border-[#e6ebf1]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
+          <Link to="/money-guide" className="font-semibold text-[#16324f]">{company}</Link>
+          <nav className="flex gap-4 text-sm font-semibold text-[#2b6cb0]">
+            <a href="#rates">Rates</a>
+            <a href="#final">Final rate</a>
+            <a href="#costs">Costs</a>
+            <Link to="/brokered-cds">Our banks</Link>
+          </nav>
+        </div>
+      </header>
+      <article className="mx-auto grid max-w-5xl gap-10 px-5 py-10">
+        <header className="max-w-3xl">
+          <p className="text-sm text-[#64748b]">Guides · Brokered CDs and bank CDs</p>
+          <h1 className="mt-3 text-4xl leading-tight font-semibold tracking-tight text-[#122033]" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by firm, December 2026</h1>
+          <p className="mt-5 text-[17px] leading-8">Updated December 26, 2026. Pick a firm and a term in the table. The calculator adds the new-client bonus from this desk, when one applies, and shows the final rate in dollars.</p>
+        </header>
+        <section id="rates">
+          <h2 className="text-3xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by term and firm</h2>
+          <p className="mt-3 text-sm leading-6 text-[#475569]">Turn firms and terms on or off. Click a rate to use it in the calculator. “No entry” cannot be selected.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {FIRMS.map((firm) => (
+              <button key={firm} type="button" onClick={() => toggle(firms, firm, FIRMS, setFirms)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${firms.includes(firm) ? "border-[#2b6cb0] bg-[#2b6cb0] text-white" : "border-[#d5dee8] text-[#64748b]"}`}>{firm}</button>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {RATES.map((row) => (
+              <button key={row[0]} type="button" onClick={() => toggle(terms, row[0], RATES.map((item) => item[0]), setTerms)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${terms.includes(row[0]) ? "border-[#16324f] bg-[#16324f] text-white" : "border-[#d5dee8] text-[#64748b]"}`}>{row[0]}</button>
+            ))}
+          </div>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                  <th className="py-2 pr-3 font-semibold">Term</th>
+                  {firmIndexes.map((index) => <th key={FIRMS[index]} className="px-2 py-2 font-semibold">{FIRMS[index]}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRates.map((row) => (
+                  <tr key={row[0]} className="border-b border-[#eef2f6]">
+                    <td className="py-2 pr-3 font-semibold">{row[0]}</td>
+                    {firmIndexes.map((index) => {
+                      const cell = row[index + 1];
+                      const selected = active.firm === FIRMS[index] && active.term === row[0];
+                      const empty = cell === "no entry";
+                      return (
+                        <td key={`${row[0]}-${FIRMS[index]}`} className="px-1 py-1">
+                          <button type="button" disabled={empty} onClick={() => chooseRate(FIRMS[index], row[0], cell)} className={`min-h-9 w-full px-2 text-left ${selected ? "bg-[#2b6cb0] font-semibold text-white" : empty ? "text-[#94a3b8]" : "font-semibold text-[#16324f] hover:bg-[#f7fafc]"}`}>{cell}</button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-[#64748b]">Lists of December 23, 2026 (Edward Jones), December 25, 2026 (Vanguard), December 24, 2026 (Fidelity and Schwab), and December 22, 2026 (Morgan Stanley). “No entry” means that public list had no rate for the term.</p>
+        </section>
+        <section id="final" className="grid gap-6 border border-[#d6e2ee] bg-[#f7fafc] p-5 lg:grid-cols-[0.9fr_1.1fr]">
+          <div>
+            <p className="text-xs font-bold tracking-[0.14em] text-[#2b6cb0] uppercase">New clients only</p>
+            <h2 className="mt-2 text-2xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Additional rate</h2>
+            <p className="mt-2 text-sm leading-6 text-[#334155]">{offer.intro?.trim() || "A bonus for new clients, added to the published rate for the full term. It is not part of the brokerage lists above."}</p>
+            {offer.tiers.length ? (
+              <div className="mt-4 overflow-x-auto bg-white">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                      {["Amount", "Terms", "Additional rate"].map((heading) => <th key={heading} className="px-3 py-2 font-semibold">{heading}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {offer.tiers.map((tier) => (
+                      <tr key={tier.id} className={`border-b border-[#eef2f6] ${chosenTier?.id === tier.id ? "bg-[#e8f2fb]" : ""}`}>
+                        <td className="px-3 py-2">{amountRange(tier)}</td>
+                        <td className="px-3 py-2">{tier.months.map((month) => `${month} mo`).join(", ")}</td>
+                        <td className="px-3 py-2 font-semibold text-[#16324f]">{formatBonus(tier.bonusPercent)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="mt-3 text-sm text-[#64748b]">No new-client bonus is saved in the desk yet. The calculator still shows the published rate.</p>}
+            <label className="mt-4 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={newClient} onChange={(event) => setNewClient(event.target.checked)} /> Apply the new-client bonus</label>
+            <label className="mt-3 block text-sm font-semibold">Amount
+              <input className="mt-1 w-full border border-[#d5dee8] bg-white px-3 py-2 font-normal" value={amountText} inputMode="decimal" onChange={(event) => setAmountText(event.target.value)} />
+            </label>
+            {offer.tiers.length ? (
+              <label className="mt-3 block text-sm font-semibold">Additional rate
+                <select className="mt-1 w-full border border-[#d5dee8] bg-white px-3 py-2 font-normal" value={bonusChoice} onChange={(event) => setBonusChoice(event.target.value)}>
+                  <option value="auto">Match the amount and term</option>
+                  <option value="none">No additional rate</option>
+                  {offer.tiers.map((tier) => <option key={tier.id} value={tier.id}>{formatBonus(tier.bonusPercent)} · {amountRange(tier)} · {tier.months.join(", ")} mo</option>)}
+                </select>
+              </label>
+            ) : null}
+            {newClient && bonusChoice === "auto" && !autoTier && offer.tiers.length ? <p className="mt-2 text-xs leading-5 text-[#64748b]">No bonus band matches {active.term} at this amount. Choose a band above, or the final rate stays at the published yield.</p> : null}
+          </div>
+          <div className="bg-[#16324f] p-5 text-white">
+              <p className="text-xs font-bold tracking-[0.14em] text-[#90cdf4] uppercase">{active.firm} · {active.term}</p>
+              <p className="mt-3 text-5xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>{percent(finalRate)}</p>
+              <p className="mt-1 text-sm text-white/80">Final rate{bonus ? ` · published ${percent(base)} ${formatBonus(bonus)}` : " · published rate only"}</p>
+              <div className="mt-5 grid gap-2">
+                <div>
+                  <div className="mb-1 flex justify-between text-xs"><span>Published</span><span>{percent(base)}</span></div>
+                  <div className="h-3 bg-white/15"><div className="h-3 bg-[#90cdf4]" style={{ width: `${Math.min(100, (base / 8) * 100)}%` }} /></div>
+                </div>
+                <div>
+                  <div className="mb-1 flex justify-between text-xs"><span>Final, with new-client rate</span><span>{percent(finalRate)}</span></div>
+                  <div className="flex h-3 bg-white/15">
+                    <div className="h-3 bg-[#90cdf4]" style={{ width: `${Math.min(100, (base / 8) * 100)}%` }} />
+                    <div className="h-3 bg-white" style={{ width: `${Math.min(100 - (base / 8) * 100, (bonus / 8) * 100)}%` }} />
+                  </div>
+                </div>
+              </div>
+              <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-white/70">Interest at the published rate</dt><dd className="text-lg font-semibold">{amount == null ? "—" : money(baseInterest)}</dd></div>
+                <div><dt className="text-white/70">Interest at the final rate</dt><dd className="text-lg font-semibold">{amount == null ? "—" : money(finalInterest)}</dd></div>
+                <div><dt className="text-white/70">Extra from the new-client rate</dt><dd className="text-lg font-semibold">{amount == null ? "—" : money(finalInterest - baseInterest)}</dd></div>
+                <div><dt className="text-white/70">Over the full term</dt><dd className="text-lg font-semibold">{years === 1 ? "1 year" : `${years} years`}</dd></div>
+              </dl>
+              <p className="mt-4 text-xs leading-5 text-white/70">Simple interest on the amount you enter, held to the end of the term. This is not a quote.</p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <Link to="/brokered-cds" className="inline-flex min-h-10 items-center bg-white px-4 text-sm font-bold text-[#16324f]">See the banks we place</Link>
+                {phone ? <a className="inline-flex min-h-10 items-center border border-white/40 px-4 text-sm font-bold" href={`tel:${tel}`}>{phone}</a> : null}
+              </div>
+            </div>
+        </section>
+        <section id="costs">
+          <h2 className="text-3xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>What each firm charges to buy and to sell</h2>
+          <p className="mt-3 text-sm leading-6 text-[#475569]">The rows follow the firms you selected above. Edward Jones figures are maximums.</p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                  {["Firm", "Buy a new CD", "Buy an older CD", "Sell early"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {FEES.filter((row) => firms.includes(row[0])).map((row) => (
+                  <tr key={row[0]} className={`border-b border-[#eef2f6] ${active.firm === row[0] ? "bg-[#e8f2fb]" : ""}`}>
+                    {row.map((cell) => <td key={cell} className="py-2 pr-3 align-top">{cell}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-4 text-[15px] leading-7">On $100,000, an older CD costs $100 to buy at Fidelity, Schwab, or Vanguard, and up to $2,000 at Edward Jones. Selling it early costs $0 at Vanguard, $100 at Fidelity or Schwab, and up to $750 at Edward Jones.</p>
+        </section>
+        {firms.includes("Fidelity") ? (
+          <section>
+            <h2 className="text-3xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Can the bank end it early?</h2>
+            <p className="mt-4 text-[15px] leading-7">Of these five public lists, only Fidelity prints both figures. On December 24, 2026 its highest 5-year yield was 5.40%, and 5.10% for a CD that cannot be called. Shorter than a year, there was no gap.</p>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                    {["Term", "Highest yield", "Cannot be called", "Gap on $100,000 a year"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {CALLABLE.filter((row) => terms.includes(row[0])).map((row) => (
+                    <tr key={row[0]} className="border-b border-[#eef2f6]">
+                      {row.map((cell) => <td key={cell} className="py-2 pr-3">{cell}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+        <section>
+          <h2 className="text-3xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>E*TRADE sells bank CDs instead</h2>
+          <p className="mt-4 text-[15px] leading-7">E*TRADE’s list is for bank CDs of Morgan Stanley Private Bank: 4.25% APY for 6 months, 4.80% for 1 year, 5.00% for 2 years, and 4.80% for 5 years, as of December 24, 2026. You cannot sell that kind of CD. The same bank pays 5.00% for 1 year through a Morgan Stanley advisor.</p>
+        </section>
+        <section>
+          <h2 className="text-3xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Check the Treasury and the cash balance first</h2>
+          <p className="mt-4 text-[15px] leading-7">On December 24, 2026, Treasury yields were 4.66% for 6 months, 4.77% for 1 year, and 4.86% for 5 years. That interest is free of state income tax.</p>
+          <h3 className="mt-6 text-lg font-semibold">What money earns without a fixed term</h3>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                  {["Firm and cash option", "Rate", "On $100,000 a year"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {CASH.filter((row) => firms.includes(row[0])).map((row) => (
+                  <tr key={row[1]} className="border-b border-[#eef2f6]">
+                    {row.slice(1).map((cell) => <td key={cell} className="py-2 pr-3 align-top">{cell}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-4 text-[15px] leading-7">Cash that is not placed anywhere earns far less: 0.01% at Schwab, 0.01% in a Morgan Stanley brokerage account, and 0.18% at Edward Jones. On $100,000 that is $10, $10, and $180 a year.</p>
+        </section>
+        <section id="questions">
+          <h2 className="text-3xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Common questions</h2>
+          <div className="mt-4 grid gap-4">
+            {QUESTIONS.map(([title, body]) => (
+              <div key={title} className="border-b border-[#e6ebf1] pb-4">
+                <h3 className="font-semibold">{title}</h3>
+                <p className="mt-2 text-sm leading-6 text-[#334155]">{body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="bg-[#f7fafc] p-5 text-sm leading-6 text-[#334155]">
+          <h2 className="text-lg font-semibold text-[#122033]">Sources</h2>
+          <p className="mt-2">Public CD lists read in late December 2026. The additional rate comes from the new-client promotion saved in this desk. {company} is not affiliated with the five brokers. This is general information, not a quote or investment advice. The banks this desk places are on the <Link to="/brokered-cds" className="font-semibold text-[#2b6cb0]">brokered CD page</Link>.</p>
+        </section>
+      </article>
+    </main>
+  );
+}
