@@ -198,8 +198,8 @@ function MoneyGuidePage() {
           <style>{`@keyframes bank-logos { from { transform: translateX(0); } to { transform: translateX(-50%); } } .bank-logo-track { animation: bank-logos 42s linear infinite; } .bank-logo-track:hover { animation-play-state: paused; }`}</style>
           <div className="bank-logo-track flex w-max items-center">
             {[...BANK_LOGOS, ...BANK_LOGOS].map((logo, index) => (
-              <div key={`${logo.name}-${index}`} className="mx-5 flex h-16 shrink-0 items-center">
-                <img src={logo.src} alt={logo.name} className="h-11 w-auto" />
+              <div key={`${logo.name}-${index}`} className="mx-10 flex h-14 shrink-0 items-center">
+                <img src={logo.src} alt={logo.name} className="h-8 w-auto" />
               </div>
             ))}
           </div>
