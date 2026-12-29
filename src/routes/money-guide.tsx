@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useBrand } from "@/components/site-header";
 import { getPromo } from "@/lib/admin.functions";
 import { amountRange, formatBonus, type PromoOffer } from "@/lib/promo";
@@ -66,6 +66,16 @@ const CALLABLE = [
   ["2 years", "5.05%", "5.00%", "$50"],
   ["5 years", "5.40%", "5.10%", "$300"],
 ];
+const SLIDES = [
+  { src: "/money-guide/lobby.jpg", alt: "A quiet bank lobby in morning light" },
+  { src: "/money-guide/desk.jpg", alt: "A savings passbook and pen on a wooden desk" },
+  { src: "/money-guide/skyline.jpg", alt: "A city skyline reflected in calm water" },
+];
+const BENEFITS = [
+  ["FDIC insured", "Eligible deposits are protected, subject to coverage limits and ownership rules."],
+  ["A fixed rate", "The rate stays put for the term you choose."],
+  ["A term that fits", "Compare short and long certificates side by side."],
+];
 const QUESTIONS = [
   ["Which terms pay the most right now?", "The longer ones. On these lists, 5-year CDs run from 5.10% to 5.40%, and 3-month CDs from 4.40% to 4.63%. A longer term can also mean a larger loss if you have to sell after rates have risen."],
   ["Are CDs from a broker insured?", "Yes, by the bank that issues the CD, generally up to $250,000 per depositor, per bank, per ownership category. The brokerage name does not provide that insurance. Other deposits you already hold at the same bank count toward the limit."],
@@ -93,6 +103,11 @@ function MoneyGuidePage() {
   const [picked, setPicked] = useState({ firm: "Morgan Stanley", term: "12 months", rate: "5.00%" });
   const [tierId, setTierId] = useState("");
   const [newClient, setNewClient] = useState(true);
+  const [slide, setSlide] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setSlide((current) => (current + 1) % SLIDES.length), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
   const visibleRates = useMemo(() => RATES.filter((row) => terms.includes(row[0])), [terms]);
   const firmIndexes = FIRMS.map((firm, index) => firms.includes(firm) ? index : -1).filter((index) => index >= 0);
   const active = useMemo(() => {
@@ -142,12 +157,34 @@ function MoneyGuidePage() {
           </nav>
         </div>
       </header>
+      <section className="relative bg-[#12315c]" aria-roledescription="carousel" aria-label="Brokered CD scenes">
+        <div className="relative h-[280px] overflow-hidden sm:h-[420px]">
+          {SLIDES.map((item, index) => (
+            <img key={item.src} src={item.src} alt={item.alt} className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${index === slide ? "opacity-100" : "opacity-0"}`} />
+          ))}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#12315c] via-[#12315c]/35 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-5xl items-end justify-between gap-3 px-4 pb-5 sm:px-5">
+            <div className="max-w-xl text-white">
+              <p className="text-xs font-bold tracking-[0.14em] uppercase">Brokered certificates</p>
+              <h1 className="mt-2 text-3xl leading-tight font-semibold sm:text-4xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>A fixed rate, held at a bank</h1>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" className="min-h-11 min-w-11 bg-white/90 text-sm font-bold text-[#12315c]" aria-label="Previous picture" onClick={() => setSlide((current) => (current + SLIDES.length - 1) % SLIDES.length)}>‹</button>
+              <button type="button" className="min-h-11 min-w-11 bg-white/90 text-sm font-bold text-[#12315c]" aria-label="Next picture" onClick={() => setSlide((current) => (current + 1) % SLIDES.length)}>›</button>
+            </div>
+          </div>
+        </div>
+        <div className="mx-auto grid max-w-5xl gap-px bg-[#d6e4ef] sm:grid-cols-3">
+          {BENEFITS.map(([title, body]) => (
+            <div key={title} className="bg-[#f7fbfe] px-4 py-4">
+              <p className="text-sm font-bold text-[#006fcf]">{title}</p>
+              <p className="mt-1 text-sm leading-5 text-[#333]">{body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
       <article className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:gap-10 sm:px-5 sm:py-10">
-        <header className="max-w-3xl">
-          <p className="text-sm text-[#64748b]">Guides · Brokered CDs and bank CDs</p>
-          <h1 className="mt-3 text-3xl leading-tight font-semibold tracking-tight text-[#122033] sm:text-4xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by firm, December 2026</h1>
-          <p className="mt-5 text-[17px] leading-8">Updated December 26, 2026. Pick a firm and a term in the table. The calculator adds the new-client bonus from this desk, when one applies, and shows the final rate in dollars.</p>
-        </header>
+        <p className="max-w-3xl text-[17px] leading-8">Updated December 26, 2026. Pick a firm and a term in the table. The calculator adds the new-client bonus from this desk, when one applies, and shows the final rate in dollars.</p>
         <section id="rates">
           <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by term and firm</h2>
           <p className="mt-3 text-sm leading-6 text-[#475569]">Turn firms and terms on or off. Click a rate to use it in the calculator. “No entry” cannot be selected.</p>
@@ -397,10 +434,18 @@ function MoneyGuidePage() {
             ))}
           </div>
         </section>
-        <section className="bg-[#f7fafc] p-5 text-sm leading-6 text-[#334155]">
-          <h2 className="text-lg font-semibold text-[#122033]">Sources</h2>
-          <p className="mt-2">Public CD lists read in late December 2026. The additional rate comes from the new-client promotion saved in this desk. {company} is not affiliated with the five brokers. This is general information, not a quote or investment advice. The banks this desk places are on the <Link to="/brokered-cds" className="font-semibold text-[#2b6cb0]">brokered CD page</Link>.</p>
-        </section>
+        <footer className="bg-[#f7fbfe] px-4 py-5 text-[11px] leading-4 text-[#5a6a7a] sm:px-5">
+          <p className="text-[11px] font-bold tracking-[0.4px] text-[#12315c] uppercase">Account terms and disclosures</p>
+          <p className="mt-2"><strong className="font-semibold">Annual Percentage Yield (APY):</strong> The advertised APYs reflect the annualized yield based on the applicable interest rate and compounding method. The total promotional APY is determined by the qualifying deposit amount and applicable promotional terms.</p>
+          <p className="mt-2"><strong className="font-semibold">Interest Rate:</strong> The interest rate is fixed for the selected CD term, subject to the applicable account agreement and promotional terms.</p>
+          <p className="mt-2"><strong className="font-semibold">Early Withdrawal Penalty:</strong> An early withdrawal penalty applies to withdrawals made before maturity. The applicable penalty is described in the account agreement and Truth in Savings disclosures. Early withdrawal may reduce earnings.</p>
+          <p className="mt-2"><strong className="font-semibold">Minimum Deposit:</strong> A minimum opening deposit of $100,000 in qualifying new funds is required for a promotional certificate.</p>
+          <p className="mt-2"><strong className="font-semibold">Promotional Eligibility:</strong> The promotional offer is available to qualifying new clients during the published offer window. Applicable deposit requirements and promotional eligibility must be satisfied.</p>
+          <p className="mt-2"><strong className="font-semibold">FDIC Coverage:</strong> FDIC insurance is subject to applicable coverage limits and ownership rules. Deposits held in the same ownership category at the same insured institution are generally aggregated.</p>
+          <p className="mt-2">Please review the applicable account agreement and Truth in Savings disclosures for complete account terms and conditions.</p>
+          <p className="mt-2">*Certain Promotional Certificate of Deposit (CD) offerings are facilitated through affiliated partner banks. The issuing and holding institution may differ from {company}.</p>
+          <p className="mt-3 text-[#8a9aaa]">{company}. © {new Date().getFullYear()}</p>
+        </footer>
       </article>
     </main>
   );
