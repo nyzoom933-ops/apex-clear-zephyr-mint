@@ -61,7 +61,6 @@ function BrokeredCdsPage() {
           </a>
           <nav className="flex items-center gap-4 text-sm font-semibold">
             <a className="text-[#5b6770]" href="/money-guide">Money guide</a>
-            {phone ? <a className="text-[#00a0df]" href={`tel:${tel}`}>{phone}</a> : null}
           </nav>
         </div>
       </header>
