@@ -25,6 +25,8 @@ export const Route = createFileRoute("/money-guide")({
 });
 
 const FIRMS = ["Edward Jones", "Fidelity", "Morgan Stanley", "Schwab", "Vanguard"];
+const FEATURED_FIRMS = ["Fidelity", "Morgan Stanley", "Vanguard"];
+const FEATURED_TERMS = ["12 months", "2 years", "3 years", "5 years"];
 const RATES = [
   ["3 months", "4.40%", "4.50%", "4.63%", "4.53%", "4.50%"],
   ["6 months", "4.65%", "4.65%", "4.81%", "4.65%", "4.60%"],
@@ -110,8 +112,8 @@ function MoneyGuidePage() {
   const company = brand.companyName || "Wealth";
   const phone = brand.companyPhone?.trim() || "";
   const tel = phone.replace(/[^\d+]/g, "");
-  const [firms, setFirms] = useState(FIRMS);
-  const [terms, setTerms] = useState(RATES.map((row) => row[0]));
+  const [firms, setFirms] = useState(FEATURED_FIRMS);
+  const [terms, setTerms] = useState(FEATURED_TERMS);
   const [picked, setPicked] = useState({ firm: "Morgan Stanley", term: "12 months", rate: "5.00%" });
   const [tierId, setTierId] = useState("");
   const [newClient, setNewClient] = useState(true);
@@ -209,7 +211,7 @@ function MoneyGuidePage() {
         <p className="max-w-3xl text-[17px] leading-8">Updated December 26, 2026. Pick a firm and a term in the table. The calculator adds the new-client bonus from this desk, when one applies, and shows the final rate in dollars.</p>
         <section id="rates">
           <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by term and firm</h2>
-          <p className="mt-3 text-sm leading-6 text-[#475569]">Turn firms and terms on or off. Click a rate to use it in the calculator. “No entry” cannot be selected.</p>
+          <p className="mt-3 text-sm leading-6 text-[#475569]">Edward Jones, Schwab, and the shorter terms start off. Those rates pay less, or the list had no entry. Turn a firm or a term on to add it back. Click a rate to use it in the calculator.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {FIRMS.map((firm) => (
               <button key={firm} type="button" onClick={() => toggle(firms, firm, FIRMS, setFirms)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${firms.includes(firm) ? "border-[#2b6cb0] bg-[#2b6cb0] text-white" : "border-[#d5dee8] text-[#64748b]"}`}>{firm}</button>
