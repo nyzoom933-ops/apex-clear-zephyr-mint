@@ -69,7 +69,7 @@ const CALLABLE = [
 const SLIDES = [
   { src: "/money-guide/couple.jpg", alt: "A couple smiling over their savings papers" },
   { src: "/money-guide/advisor.jpg", alt: "A client and advisor smiling across a desk" },
-  { src: "/money-guide/family.jpg", alt: "A family smiling outside a bank" },
+  { src: "/money-guide/family.jpg", alt: "Two women smiling in a bank lobby" },
 ];
 const BANK_LOGOS = [
   { src: "/money-guide/logos/edward-jones.png", name: "Edward Jones" },
