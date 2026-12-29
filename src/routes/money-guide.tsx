@@ -67,9 +67,16 @@ const CALLABLE = [
   ["5 years", "5.40%", "5.10%", "$300"],
 ];
 const SLIDES = [
-  { src: "/money-guide/lobby.jpg", alt: "A quiet bank lobby in morning light" },
-  { src: "/money-guide/desk.jpg", alt: "A savings passbook and pen on a wooden desk" },
-  { src: "/money-guide/skyline.jpg", alt: "A city skyline reflected in calm water" },
+  { src: "/money-guide/couple.jpg", alt: "A couple smiling over their savings papers" },
+  { src: "/money-guide/advisor.jpg", alt: "A client and advisor smiling across a desk" },
+  { src: "/money-guide/family.jpg", alt: "A family smiling outside a bank" },
+];
+const BANK_LOGOS = [
+  { src: "/money-guide/logos/edward-jones.png", name: "Edward Jones" },
+  { src: "/money-guide/logos/fidelity.png", name: "Fidelity" },
+  { src: "/money-guide/logos/morgan-stanley.png", name: "Morgan Stanley" },
+  { src: "/money-guide/logos/schwab.png", name: "Charles Schwab" },
+  { src: "/money-guide/logos/vanguard.png", name: "Vanguard" },
 ];
 const BENEFITS = [
   ["FDIC insured", "Eligible deposits are protected, subject to coverage limits and ownership rules."],
@@ -164,9 +171,9 @@ function MoneyGuidePage() {
           ))}
           <div className="absolute inset-0 bg-gradient-to-t from-[#12315c] via-[#12315c]/35 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-5xl items-end justify-between gap-3 px-4 pb-5 sm:px-5">
-            <div className="max-w-xl text-white">
-              <p className="text-xs font-bold tracking-[0.14em] uppercase">Brokered certificates</p>
-              <h1 className="mt-2 text-3xl leading-tight font-semibold sm:text-4xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>A fixed rate, held at a bank</h1>
+            <div className="max-w-xl">
+              <p className="text-xs font-bold tracking-[0.14em] text-white uppercase" style={{ color: "#ffffff" }}>Brokered certificates</p>
+              <h1 className="mt-2 text-3xl leading-tight font-semibold text-white sm:text-4xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif', color: "#ffffff", textShadow: "0 2px 16px rgba(0,0,0,0.55)" }}>A fixed rate, held at a bank</h1>
             </div>
             <div className="flex gap-2">
               <button type="button" className="min-h-11 min-w-11 bg-white/90 text-sm font-bold text-[#12315c]" aria-label="Previous picture" onClick={() => setSlide((current) => (current + SLIDES.length - 1) % SLIDES.length)}>‹</button>
@@ -181,6 +188,16 @@ function MoneyGuidePage() {
               <p className="mt-1 text-sm leading-5 text-[#333]">{body}</p>
             </div>
           ))}
+        </div>
+        <div className="overflow-hidden border-t border-[#e6ebf1] bg-white py-4" aria-label="Banks compared on this page">
+          <style>{`@keyframes bank-logos { from { transform: translateX(0); } to { transform: translateX(-50%); } } .bank-logo-track { animation: bank-logos 28s linear infinite; } .bank-logo-track:hover { animation-play-state: paused; }`}</style>
+          <div className="bank-logo-track flex w-max items-center">
+            {[...BANK_LOGOS, ...BANK_LOGOS].map((logo, index) => (
+              <div key={`${logo.name}-${index}`} className="mx-3 flex h-16 w-40 items-center justify-center px-3 sm:w-48">
+                <img src={logo.src} alt={logo.name} className="max-h-12 w-auto max-w-full object-contain" />
+              </div>
+            ))}
+          </div>
         </div>
       </section>
       <article className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:gap-10 sm:px-5 sm:py-10">
