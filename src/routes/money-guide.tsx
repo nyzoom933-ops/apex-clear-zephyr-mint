@@ -67,7 +67,7 @@ const CALLABLE = [
   ["5 years", "5.40%", "5.10%", "$300"],
 ];
 const SLIDES = [
-  { src: "/money-guide/couple.jpg", alt: "A couple smiling over their savings papers" },
+  { src: "/money-guide/couple.jpg", alt: "A retired couple smiling on a yacht" },
   { src: "/money-guide/advisor.jpg", alt: "A client and advisor smiling across a desk" },
   { src: "/money-guide/family.jpg", alt: "A family smiling outside a bank" },
 ];
