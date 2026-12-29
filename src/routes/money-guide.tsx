@@ -77,6 +77,11 @@ const BANK_LOGOS = [
   { src: "/money-guide/logos/morgan-stanley.png", name: "Morgan Stanley" },
   { src: "/money-guide/logos/schwab.png", name: "Charles Schwab" },
   { src: "/money-guide/logos/vanguard.png", name: "Vanguard" },
+  { src: "/money-guide/logos/td.png", name: "TD Bank" },
+  { src: "/money-guide/logos/truist.png", name: "Truist" },
+  { src: "/money-guide/logos/jpmorgan.png", name: "JPMorgan Chase" },
+  { src: "/money-guide/logos/bofa.png", name: "Bank of America" },
+  { src: "/money-guide/logos/amex.png", name: "American Express" },
 ];
 const BENEFITS = [
   ["FDIC insured", "Eligible deposits are protected, subject to coverage limits and ownership rules."],
@@ -190,11 +195,11 @@ function MoneyGuidePage() {
           ))}
         </div>
         <div className="overflow-hidden border-t border-[#e6ebf1] bg-white py-4" aria-label="Banks compared on this page">
-          <style>{`@keyframes bank-logos { from { transform: translateX(0); } to { transform: translateX(-50%); } } .bank-logo-track { animation: bank-logos 28s linear infinite; } .bank-logo-track:hover { animation-play-state: paused; }`}</style>
+          <style>{`@keyframes bank-logos { from { transform: translateX(0); } to { transform: translateX(-50%); } } .bank-logo-track { animation: bank-logos 42s linear infinite; } .bank-logo-track:hover { animation-play-state: paused; }`}</style>
           <div className="bank-logo-track flex w-max items-center">
             {[...BANK_LOGOS, ...BANK_LOGOS].map((logo, index) => (
-              <div key={`${logo.name}-${index}`} className="mx-3 flex h-16 w-40 items-center justify-center px-3 sm:w-48">
-                <img src={logo.src} alt={logo.name} className="max-h-12 w-auto max-w-full object-contain" />
+              <div key={`${logo.name}-${index}`} className="mx-5 flex h-16 shrink-0 items-center">
+                <img src={logo.src} alt={logo.name} className="h-11 w-auto" />
               </div>
             ))}
           </div>
