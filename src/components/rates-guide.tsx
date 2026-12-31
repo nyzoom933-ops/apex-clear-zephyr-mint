@@ -285,7 +285,7 @@ export function RatesGuide({ offer }: { offer: PromoOffer }) {
           <p className="mt-2"><strong className="font-semibold">FDIC Coverage:</strong> FDIC insurance is subject to applicable coverage limits and ownership rules. Deposits held in the same ownership category at the same insured institution are generally aggregated.</p>
           <p className="mt-2">Please review the applicable account agreement and Truth in Savings disclosures for complete account terms and conditions.</p>
           <p className="mt-2">*Certain Promotional Certificate of Deposit (CD) offerings are facilitated through affiliated partner banks. The issuing and holding institution may differ from {company}.</p>
-          <p className="mt-3 text-[#8a9aaa]">{company}. © {new Date().getFullYear()}</p>
+          <p className="mt-3 text-quiet">{company}. © {new Date().getFullYear()}</p>
         </footer>
       </article>
     </div>

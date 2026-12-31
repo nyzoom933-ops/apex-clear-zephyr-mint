@@ -60,7 +60,7 @@
   }
 
   .public-site :where(h1, h2, h3) {
-    color: var(--color-navy);
+    color: var(--color-heading);
   }
 
   html:has(.public-site) {
@@ -70,6 +70,27 @@
   label {
     color: var(--color-primary);
   }
+}
+
+.public-site {
+  --color-navy: var(--color-heading);
+  --color-paper: var(--color-bg);
+  --color-card: var(--color-surface);
+  --color-ink: var(--color-fg);
+  --color-quiet: var(--color-fg);
+  --color-line: var(--color-border);
+  --color-brass: var(--color-action);
+  --color-stone: color-mix(in srgb, var(--color-action) 22%, white);
+  background-color: var(--color-bg);
+  background-image: var(--page-bg-layers, linear-gradient(rgb(255 255 255 / 30%), rgb(255 255 255 / 30%)), url("/ws-bg-light-grey.png"));
+  background-position: top;
+  background-repeat: repeat;
+  color: var(--color-fg);
+}
+
+.public-site :where(a.bg-navy, button.bg-navy) {
+  background-color: var(--color-action);
+  color: var(--color-on-primary);
 }
 
 @keyframes fade-slide {
