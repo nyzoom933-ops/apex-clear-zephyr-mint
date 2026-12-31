@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useBrand } from "@/components/site-header";
+import { Proceed, PublicFrame } from "@/components/public-site";
 import { getPromo } from "@/lib/admin.functions";
 import { amountRange, formatBonus, type PromoOffer } from "@/lib/promo";
 
@@ -14,8 +15,8 @@ export const Route = createFileRoute("/money-guide")({
   },
   head: () => ({
     meta: [
-      { title: "Brokered CD rates by firm" },
-      { name: "description", content: "Compare brokered CD rates, add the new-client bonus, and see the final rate." },
+      { title: "Rates and considerations" },
+      { name: "description", content: "Brokered certificate rates by term and firm, with costs, call features, Treasuries, and an illustration of interest. Not a quote." },
     ],
     links: [
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,560;8..60,650&display=swap" },
@@ -68,11 +69,6 @@ const CALLABLE = [
   ["2 years", "5.05%", "5.00%", "$50"],
   ["5 years", "5.40%", "5.10%", "$300"],
 ];
-const SLIDES = [
-  { src: "/money-guide/couple.jpg", alt: "A retired couple smiling on a yacht" },
-  { src: "/money-guide/advisor.jpg", alt: "A family playing in the backyard with two kids" },
-  { src: "/money-guide/family.jpg", alt: "A family smiling outside a bank" },
-];
 const BANK_LOGOS = [
   { src: "/money-guide/logos/edward-jones.png", name: "Edward Jones" },
   { src: "/money-guide/logos/fidelity.png", name: "Fidelity" },
@@ -84,11 +80,6 @@ const BANK_LOGOS = [
   { src: "/money-guide/logos/jpmorgan.png", name: "JPMorgan Chase" },
   { src: "/money-guide/logos/bofa.png", name: "Bank of America" },
   { src: "/money-guide/logos/amex.png", name: "American Express" },
-];
-const BENEFITS = [
-  ["FDIC insured", "Eligible deposits are protected, subject to coverage limits and ownership rules."],
-  ["A fixed rate", "The rate stays put for the term you choose."],
-  ["A term that fits", "Compare short and long certificates side by side."],
 ];
 const QUESTIONS = [
   ["Which terms pay the most right now?", "The longer ones. On these lists, 5-year CDs run from 5.10% to 5.40%, and 3-month CDs from 4.40% to 4.63%. A longer term can also mean a larger loss if you have to sell after rates have risen."],
@@ -117,11 +108,6 @@ function MoneyGuidePage() {
   const [picked, setPicked] = useState({ firm: "Morgan Stanley", term: "12 months", rate: "5.00%" });
   const [tierId, setTierId] = useState("");
   const [newClient, setNewClient] = useState(true);
-  const [slide, setSlide] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => setSlide((current) => (current + 1) % SLIDES.length), 5000);
-    return () => window.clearInterval(timer);
-  }, []);
   const visibleRates = useMemo(() => RATES.filter((row) => terms.includes(row[0])), [terms]);
   const firmIndexes = FIRMS.map((firm, index) => firms.includes(firm) ? index : -1).filter((index) => index >= 0);
   const active = useMemo(() => {
@@ -157,81 +143,47 @@ function MoneyGuidePage() {
   }
 
   return (
-    <main className="min-h-screen bg-white text-[#1c2430]">
-      <header className="border-b border-[#e6ebf1]">
-        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <Link to="/money-guide" className="flex min-w-0 items-center">
-            {brand.logo ? <img src={brand.logo} alt={company} className="h-8 w-auto max-w-[160px] object-contain sm:h-9 sm:max-w-[200px]" /> : <span className="font-semibold text-[#16324f]">{company}</span>}
-          </Link>
-          <nav className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-[#2b6cb0]">
-            <a href="#rates">Rates</a>
-            <a href="#final">Final rate</a>
-            <a href="#costs">Costs</a>
-            <Link to="/brokered-cds">Our banks</Link>
-          </nav>
-        </div>
+    <PublicFrame>
+      <header className="mx-auto max-w-3xl px-5 pt-14 pb-2 sm:pt-20">
+        <p className="text-xs tracking-[0.16em] text-brass uppercase">Rates and considerations</p>
+        <h1 className="mt-4 font-serif text-4xl leading-tight font-medium text-navy sm:text-5xl">Brokered certificates of deposit</h1>
+        <p className="mt-5 text-lg leading-8 text-quiet">A fixed-income option that can be considered within a broader portfolio. Current rates are shown below with the costs, the call features, and the alternatives that sit beside them.</p>
       </header>
-      <section className="relative bg-[#12315c]" aria-roledescription="carousel" aria-label="Brokered CD scenes">
-        <div className="relative h-[280px] overflow-hidden sm:h-[420px]">
-          {SLIDES.map((item, index) => (
-            <img key={item.src} src={item.src} alt={item.alt} className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${index === slide ? "opacity-100" : "opacity-0"}`} />
-          ))}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#12315c] via-[#12315c]/35 to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-5xl items-end justify-between gap-3 px-4 pb-5 sm:px-5">
-            <div className="max-w-xl">
-              <p className="text-xs font-bold tracking-[0.14em] text-white uppercase" style={{ color: "#ffffff" }}>Brokered certificates</p>
-              <h1 className="mt-2 text-3xl leading-tight font-semibold text-white sm:text-4xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif', color: "#ffffff", textShadow: "0 2px 16px rgba(0,0,0,0.55)" }}>A fixed rate, held at a bank</h1>
-            </div>
-            <div className="flex gap-2">
-              <button type="button" className="min-h-11 min-w-11 bg-white/90 text-sm font-bold text-[#12315c]" aria-label="Previous picture" onClick={() => setSlide((current) => (current + SLIDES.length - 1) % SLIDES.length)}>‹</button>
-              <button type="button" className="min-h-11 min-w-11 bg-white/90 text-sm font-bold text-[#12315c]" aria-label="Next picture" onClick={() => setSlide((current) => (current + 1) % SLIDES.length)}>›</button>
-            </div>
-          </div>
-        </div>
-        <div className="mx-auto grid max-w-5xl gap-px bg-[#d6e4ef] sm:grid-cols-3">
-          {BENEFITS.map(([title, body]) => (
-            <div key={title} className="bg-[#f7fbfe] px-4 py-4">
-              <p className="text-sm font-bold text-[#006fcf]">{title}</p>
-              <p className="mt-1 text-sm leading-5 text-[#333]">{body}</p>
+      <div className="overflow-hidden border-y border-line bg-card py-4" aria-label="Firms and banks referred to on this page">
+        <style>{`@keyframes bank-logos { from { transform: translateX(0); } to { transform: translateX(-50%); } } .bank-logo-track { animation: bank-logos 42s linear infinite; } .bank-logo-track:hover { animation-play-state: paused; } @media (prefers-reduced-motion: reduce) { .bank-logo-track { animation: none; } }`}</style>
+        <div className="bank-logo-track flex w-max items-center">
+          {[...BANK_LOGOS, ...BANK_LOGOS].map((logo, index) => (
+            <div key={`${logo.name}-${index}`} className="mx-10 flex h-14 shrink-0 items-center">
+              <img src={logo.src} alt={logo.name} className="h-8 w-auto" />
             </div>
           ))}
         </div>
-        <div className="overflow-hidden border-t border-[#e6ebf1] bg-white py-4" aria-label="Banks compared on this page">
-          <style>{`@keyframes bank-logos { from { transform: translateX(0); } to { transform: translateX(-50%); } } .bank-logo-track { animation: bank-logos 42s linear infinite; } .bank-logo-track:hover { animation-play-state: paused; }`}</style>
-          <div className="bank-logo-track flex w-max items-center">
-            {[...BANK_LOGOS, ...BANK_LOGOS].map((logo, index) => (
-              <div key={`${logo.name}-${index}`} className="mx-10 flex h-14 shrink-0 items-center">
-                <img src={logo.src} alt={logo.name} className="h-8 w-auto" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-      <article className="mx-auto grid max-w-5xl gap-8 px-4 py-8 sm:gap-10 sm:px-5 sm:py-10">
-        <p className="max-w-3xl text-[17px] leading-8">Updated December 26, 2026. Pick a firm and a term in the table. The calculator adds the new-client bonus from this desk, when one applies, and shows the final rate in dollars.</p>
+      </div>
+      <article className="mx-auto grid max-w-5xl gap-8 px-4 py-8 text-ink sm:gap-10 sm:px-5 sm:py-10">
+        <p className="max-w-3xl text-base leading-8 text-quiet">Updated December 26, 2026. Choose a firm and a term. The illustration below adds an additional rate only when one applies to new clients, and shows the interest in dollars. It is not a quote.</p>
         <section id="rates">
-          <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Brokered CD rates by term and firm</h2>
-          <p className="mt-3 text-sm leading-6 text-[#475569]">Edward Jones, Schwab, and the shorter terms start off. Those rates pay less, or the list had no entry. Turn a firm or a term on to add it back. Click a rate to use it in the calculator.</p>
+          <h2 className="font-serif text-3xl font-medium text-navy">Rates by term and firm</h2>
+          <p className="mt-3 text-sm leading-6 text-quiet">Edward Jones, Schwab, and the shorter terms start off, because those rates pay less or the list had no entry. Turn a name or a term on to add it back. Select a rate to carry it into the illustration.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {FIRMS.map((firm) => (
-              <button key={firm} type="button" onClick={() => toggle(firms, firm, FIRMS, setFirms)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${firms.includes(firm) ? "border-[#2b6cb0] bg-[#2b6cb0] text-white" : "border-[#d5dee8] text-[#64748b]"}`}>{firm}</button>
+              <button key={firm} type="button" onClick={() => toggle(firms, firm, FIRMS, setFirms)} className={`min-h-11 border px-3 text-sm font-semibold ${firms.includes(firm) ? "border-navy bg-navy text-card" : "border-line text-quiet"}`}>{firm}</button>
             ))}
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {RATES.map((row) => (
-              <button key={row[0]} type="button" onClick={() => toggle(terms, row[0], RATES.map((item) => item[0]), setTerms)} className={`min-h-9 rounded-full border px-3 text-sm font-semibold ${terms.includes(row[0]) ? "border-[#16324f] bg-[#16324f] text-white" : "border-[#d5dee8] text-[#64748b]"}`}>{row[0]}</button>
+              <button key={row[0]} type="button" onClick={() => toggle(terms, row[0], RATES.map((item) => item[0]), setTerms)} className={`min-h-11 border px-3 text-sm font-semibold ${terms.includes(row[0]) ? "border-navy bg-navy text-card" : "border-line text-quiet"}`}>{row[0]}</button>
             ))}
           </div>
           <div className="mt-4 grid gap-3 md:hidden">
             {visibleRates.map((row) => (
-              <div key={row[0]} className="overflow-hidden rounded-lg border border-[#e6ebf1]">
-                <p className="border-b border-[#e6ebf1] bg-[#f7fafc] px-3 py-2 text-sm font-semibold">{row[0]}</p>
+              <div key={row[0]} className="overflow-hidden rounded-lg border border-line">
+                <p className="border-b border-line bg-paper px-3 py-2 text-sm font-semibold">{row[0]}</p>
                 {firmIndexes.map((index) => {
                   const cell = row[index + 1];
                   const selected = active.firm === FIRMS[index] && active.term === row[0];
                   const empty = cell === "no entry";
                   return (
-                    <button key={FIRMS[index]} type="button" disabled={empty} onClick={() => chooseRate(FIRMS[index], row[0], cell)} className={`flex min-h-11 w-full items-center justify-between gap-3 border-t border-[#eef2f6] px-3 text-left text-sm ${selected ? "bg-[#2b6cb0] font-semibold text-white" : empty ? "text-[#94a3b8]" : "font-semibold text-[#16324f]"}`}>
+                    <button key={FIRMS[index]} type="button" disabled={empty} onClick={() => chooseRate(FIRMS[index], row[0], cell)} className={`flex min-h-11 w-full items-center justify-between gap-3 border-t border-line px-3 text-left text-sm ${selected ? "bg-navy font-semibold text-card" : empty ? "text-quiet" : "font-semibold text-navy"}`}>
                       <span>{FIRMS[index]}</span>
                       <span>{cell}</span>
                     </button>
@@ -243,14 +195,14 @@ function MoneyGuidePage() {
           <div className="mt-4 hidden overflow-x-auto md:block">
             <table className="w-full min-w-[640px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                <tr className="border-b border-line text-quiet">
                   <th className="py-2 pr-3 font-semibold">Term</th>
                   {firmIndexes.map((index) => <th key={FIRMS[index]} className="px-2 py-2 font-semibold">{FIRMS[index]}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {visibleRates.map((row) => (
-                  <tr key={row[0]} className="border-b border-[#eef2f6]">
+                  <tr key={row[0]} className="border-b border-line">
                     <td className="py-2 pr-3 font-semibold">{row[0]}</td>
                     {firmIndexes.map((index) => {
                       const cell = row[index + 1];
@@ -258,7 +210,7 @@ function MoneyGuidePage() {
                       const empty = cell === "no entry";
                       return (
                         <td key={`${row[0]}-${FIRMS[index]}`} className="px-1 py-1">
-                          <button type="button" disabled={empty} onClick={() => chooseRate(FIRMS[index], row[0], cell)} className={`min-h-9 w-full px-2 text-left ${selected ? "bg-[#2b6cb0] font-semibold text-white" : empty ? "text-[#94a3b8]" : "font-semibold text-[#16324f] hover:bg-[#f7fafc]"}`}>{cell}</button>
+                          <button type="button" disabled={empty} onClick={() => chooseRate(FIRMS[index], row[0], cell)} className={`min-h-9 w-full px-2 text-left ${selected ? "bg-navy font-semibold text-card" : empty ? "text-quiet" : "font-semibold text-navy hover:bg-paper"}`}>{cell}</button>
                         </td>
                       );
                     })}
@@ -267,112 +219,112 @@ function MoneyGuidePage() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-xs leading-5 text-[#64748b]">Lists of December 23, 2026 (Edward Jones), December 25, 2026 (Vanguard), December 24, 2026 (Fidelity and Schwab), and December 22, 2026 (Morgan Stanley). “No entry” means that public list had no rate for the term.</p>
+          <p className="mt-3 text-xs leading-5 text-quiet">Lists of December 23, 2026 (Edward Jones), December 25, 2026 (Vanguard), December 24, 2026 (Fidelity and Schwab), and December 22, 2026 (Morgan Stanley). “No entry” means that public list had no rate for the term.</p>
         </section>
-        <section id="final" className="grid gap-6 border border-[#d6e2ee] bg-[#f7fafc] p-5 lg:grid-cols-[0.9fr_1.1fr]">
+        <section id="final" className="grid gap-6 border border-line bg-paper p-5 lg:grid-cols-[0.9fr_1.1fr]">
           <div>
-            <p className="text-xs font-bold tracking-[0.14em] text-[#2b6cb0] uppercase">New clients only</p>
-            <h2 className="mt-2 text-2xl font-semibold" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Additional rate</h2>
-            <p className="mt-2 text-sm leading-6 text-[#334155]">{offer.intro?.trim() || "A bonus for new clients, added to the published rate for the full term. It is not part of the brokerage lists above."}</p>
+            <p className="text-xs tracking-[0.16em] text-brass uppercase">When it applies</p>
+            <h2 className="mt-2 font-serif text-2xl font-medium text-navy">An additional rate</h2>
+            <p className="mt-2 text-sm leading-6 text-quiet">{offer.intro?.trim() || "A bonus for new clients, added to the published rate for the full term. It is not part of the brokerage lists above."}</p>
             {offer.tiers.length ? (
               <div className="mt-4 grid gap-2 md:hidden">
                 {offer.tiers.map((tier) => (
-                  <div key={tier.id} className={`border border-[#e6ebf1] bg-white px-3 py-2 text-sm ${selectedTier?.id === tier.id && newClient ? "bg-[#e8f2fb]" : ""}`}>
+                  <div key={tier.id} className={`border border-line bg-card px-3 py-2 text-sm ${selectedTier?.id === tier.id && newClient ? "bg-stone" : ""}`}>
                     <p className="font-semibold">{amountRange(tier)}</p>
-                    <p className="text-[#64748b]">{tier.months.map((month) => `${month} mo`).join(", ")}</p>
-                    <p className="font-semibold text-[#16324f]">{formatBonus(tier.bonusPercent)}</p>
+                    <p className="text-quiet">{tier.months.map((month) => `${month} mo`).join(", ")}</p>
+                    <p className="font-semibold text-navy">{formatBonus(tier.bonusPercent)}</p>
                   </div>
                 ))}
               </div>
             ) : null}
             {offer.tiers.length ? (
-              <div className="mt-4 hidden overflow-x-auto bg-white md:block">
+              <div className="mt-4 hidden overflow-x-auto bg-card md:block">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                    <tr className="border-b border-line text-quiet">
                       {["Amount", "Terms", "Additional rate"].map((heading) => <th key={heading} className="px-3 py-2 font-semibold">{heading}</th>)}
                     </tr>
                   </thead>
                   <tbody>
                     {offer.tiers.map((tier) => (
-                      <tr key={tier.id} className={`border-b border-[#eef2f6] ${selectedTier?.id === tier.id && newClient ? "bg-[#e8f2fb]" : ""}`}>
+                      <tr key={tier.id} className={`border-b border-line ${selectedTier?.id === tier.id && newClient ? "bg-stone" : ""}`}>
                         <td className="px-3 py-2">{amountRange(tier)}</td>
                         <td className="px-3 py-2">{tier.months.map((month) => `${month} mo`).join(", ")}</td>
-                        <td className="px-3 py-2 font-semibold text-[#16324f]">{formatBonus(tier.bonusPercent)}</td>
+                        <td className="px-3 py-2 font-semibold text-navy">{formatBonus(tier.bonusPercent)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            ) : <p className="mt-3 text-sm text-[#64748b]">No new-client bonus is saved in the desk yet. The calculator still shows the published rate.</p>}
+            ) : <p className="mt-3 text-sm text-quiet">No new-client bonus is saved in the desk yet. The calculator still shows the published rate.</p>}
             <p className="mt-4 text-sm font-semibold">Amount</p>
             {offer.tiers.length ? (
               <div className="mt-2 flex flex-wrap gap-2">
                 {offer.tiers.map((tier) => {
                   const on = newClient && selectedTier?.id === tier.id;
                   return (
-                    <button key={tier.id} type="button" onClick={() => { setTierId(tier.id); setNewClient(true); }} className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${on ? "border-[#16324f] bg-[#16324f] text-white" : "border-[#d5dee8] bg-white text-[#16324f]"}`}>
+                    <button key={tier.id} type="button" onClick={() => { setTierId(tier.id); setNewClient(true); }} className={`min-h-11 border px-3 text-sm font-semibold ${on ? "border-navy bg-navy text-card" : "border-line bg-card text-navy"}`}>
                       {amountRange(tier)} · {formatBonus(tier.bonusPercent)}
                     </button>
                   );
                 })}
-                <button type="button" onClick={() => setNewClient(false)} className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${newClient ? "border-[#d5dee8] bg-white text-[#64748b]" : "border-[#16324f] bg-[#16324f] text-white"}`}>Published rate only</button>
+                <button type="button" onClick={() => setNewClient(false)} className={`min-h-11 border px-3 text-sm font-semibold ${newClient ? "border-line bg-card text-quiet" : "border-navy bg-navy text-card"}`}>Published rate only</button>
               </div>
-            ) : <p className="mt-2 text-sm text-[#64748b]">No amount bands are saved yet. The calculator uses $100,000.</p>}
+            ) : <p className="mt-2 text-sm text-quiet">No amount bands are saved yet. The calculator uses $100,000.</p>}
           </div>
-          <div className="bg-[#16324f] p-5 text-white">
-              <p className="text-xs font-bold tracking-[0.14em] text-[#90cdf4] uppercase">{active.firm} · {active.term}</p>
+          <div className="bg-navy p-5 text-card">
+              <p className="text-xs font-bold tracking-[0.14em] text-stone uppercase">{active.firm} · {active.term}</p>
               <p className="mt-3 text-4xl font-semibold sm:text-5xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>{percent(finalRate)}</p>
-              <p className="mt-1 text-sm text-white/80">Final rate{bonus ? ` · published ${percent(base)} ${formatBonus(bonus)}` : " · published rate only"}</p>
+              <p className="mt-1 text-sm text-card/80">Final rate{bonus ? ` · published ${percent(base)} ${formatBonus(bonus)}` : " · published rate only"}</p>
               <div className="mt-5 grid gap-2">
                 <div>
                   <div className="mb-1 flex justify-between text-xs"><span>Published</span><span>{percent(base)}</span></div>
-                  <div className="h-3 bg-white/15"><div className="h-3 bg-[#90cdf4]" style={{ width: `${Math.min(100, (base / 8) * 100)}%` }} /></div>
+                  <div className="h-3 bg-card/15"><div className="h-3 bg-stone" style={{ width: `${Math.min(100, (base / 8) * 100)}%` }} /></div>
                 </div>
                 <div>
                   <div className="mb-1 flex justify-between text-xs"><span>Final, with new-client rate</span><span>{percent(finalRate)}</span></div>
-                  <div className="flex h-3 bg-white/15">
-                    <div className="h-3 bg-[#90cdf4]" style={{ width: `${Math.min(100, (base / 8) * 100)}%` }} />
-                    <div className="h-3 bg-white" style={{ width: `${Math.min(100 - (base / 8) * 100, (bonus / 8) * 100)}%` }} />
+                  <div className="flex h-3 bg-card/15">
+                    <div className="h-3 bg-stone" style={{ width: `${Math.min(100, (base / 8) * 100)}%` }} />
+                    <div className="h-3 bg-card" style={{ width: `${Math.min(100 - (base / 8) * 100, (bonus / 8) * 100)}%` }} />
                   </div>
                 </div>
               </div>
               <dl className="mt-5 grid grid-cols-1 gap-3 text-sm min-[420px]:grid-cols-2">
-                <div><dt className="text-white/70">Interest at the published rate</dt><dd className="text-lg font-semibold">{money(baseInterest)}</dd></div>
-                <div><dt className="text-white/70">Interest at the final rate</dt><dd className="text-lg font-semibold">{money(finalInterest)}</dd></div>
-                <div><dt className="text-white/70">Extra from the new-client rate</dt><dd className="text-lg font-semibold">{money(finalInterest - baseInterest)}</dd></div>
-                <div><dt className="text-white/70">Over the full term</dt><dd className="text-lg font-semibold">{years === 1 ? "1 year" : `${years} years`}</dd></div>
+                <div><dt className="text-card/70">Interest at the published rate</dt><dd className="text-lg font-semibold">{money(baseInterest)}</dd></div>
+                <div><dt className="text-card/70">Interest at the final rate</dt><dd className="text-lg font-semibold">{money(finalInterest)}</dd></div>
+                <div><dt className="text-card/70">Extra from the new-client rate</dt><dd className="text-lg font-semibold">{money(finalInterest - baseInterest)}</dd></div>
+                <div><dt className="text-card/70">Over the full term</dt><dd className="text-lg font-semibold">{years === 1 ? "1 year" : `${years} years`}</dd></div>
               </dl>
-              <p className="mt-4 text-xs leading-5 text-white/70">Simple interest on the amount you enter, held to the end of the term. This is not a quote.</p>
+              <p className="mt-4 text-xs leading-5 text-card/70">Simple interest on the amount shown, held to the end of the term. This is an illustration, not a quote and not an offer.</p>
               <div className="mt-4 flex flex-wrap gap-3">
-                <Link to="/brokered-cds" className="inline-flex min-h-10 items-center bg-white px-4 text-sm font-bold text-[#16324f]">See the banks we place</Link>
-                {phone ? <a className="inline-flex min-h-10 items-center border border-white/40 px-4 text-sm font-bold" href={`tel:${tel}`}>{phone}</a> : null}
+                <Link to="/consultation" className="inline-flex min-h-11 items-center bg-card px-4 text-sm text-navy">Discuss how this may fit</Link>
+                {phone ? <a className="inline-flex min-h-11 items-center border border-white/40 px-4 text-sm" href={`tel:${tel}`}>Speak with the team</a> : null}
               </div>
             </div>
         </section>
         <section id="costs">
           <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>What each firm charges to buy and to sell</h2>
-          <p className="mt-3 text-sm leading-6 text-[#475569]">The rows follow the firms you selected above. Edward Jones figures are maximums.</p>
+          <p className="mt-3 text-sm leading-6 text-quiet">The rows follow the firms you selected above. Edward Jones figures are maximums.</p>
           <div className="mt-4 grid gap-3 md:hidden">
             {FEES.filter((row) => firms.includes(row[0])).map((row) => (
-              <div key={row[0]} className={`rounded-lg border border-[#e6ebf1] p-3 text-sm ${active.firm === row[0] ? "bg-[#e8f2fb]" : ""}`}>
+              <div key={row[0]} className={`rounded-lg border border-line p-3 text-sm ${active.firm === row[0] ? "bg-stone" : ""}`}>
                 <p className="font-semibold">{row[0]}</p>
-                <p className="mt-2"><span className="text-[#64748b]">New CD · </span>{row[1]}</p>
-                <p className="mt-1"><span className="text-[#64748b]">Older CD · </span>{row[2]}</p>
-                <p className="mt-1"><span className="text-[#64748b]">Sell early · </span>{row[3]}</p>
+                <p className="mt-2"><span className="text-quiet">New CD · </span>{row[1]}</p>
+                <p className="mt-1"><span className="text-quiet">Older CD · </span>{row[2]}</p>
+                <p className="mt-1"><span className="text-quiet">Sell early · </span>{row[3]}</p>
               </div>
             ))}
           </div>
           <div className="mt-4 hidden overflow-x-auto md:block">
             <table className="w-full min-w-[640px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                <tr className="border-b border-line text-quiet">
                   {["Firm", "Buy a new CD", "Buy an older CD", "Sell early"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {FEES.filter((row) => firms.includes(row[0])).map((row) => (
-                  <tr key={row[0]} className={`border-b border-[#eef2f6] ${active.firm === row[0] ? "bg-[#e8f2fb]" : ""}`}>
+                  <tr key={row[0]} className={`border-b border-line ${active.firm === row[0] ? "bg-stone" : ""}`}>
                     {row.map((cell, index) => <td key={`${row[0]}-${index}`} className="py-2 pr-3 align-top">{cell}</td>)}
                   </tr>
                 ))}
@@ -387,24 +339,24 @@ function MoneyGuidePage() {
             <p className="mt-4 text-[15px] leading-7">Of these five public lists, only Fidelity prints both figures. On December 24, 2026 its highest 5-year yield was 5.40%, and 5.10% for a CD that cannot be called. Shorter than a year, there was no gap.</p>
             <div className="mt-4 grid gap-3 md:hidden">
               {CALLABLE.filter((row) => terms.includes(row[0])).map((row) => (
-                <div key={row[0]} className="rounded-lg border border-[#e6ebf1] p-3 text-sm">
+                <div key={row[0]} className="rounded-lg border border-line p-3 text-sm">
                   <p className="font-semibold">{row[0]}</p>
-                  <p className="mt-2"><span className="text-[#64748b]">Highest · </span>{row[1]}</p>
-                  <p className="mt-1"><span className="text-[#64748b]">Cannot be called · </span>{row[2]}</p>
-                  <p className="mt-1"><span className="text-[#64748b]">Gap on $100,000 · </span>{row[3]}</p>
+                  <p className="mt-2"><span className="text-quiet">Highest · </span>{row[1]}</p>
+                  <p className="mt-1"><span className="text-quiet">Cannot be called · </span>{row[2]}</p>
+                  <p className="mt-1"><span className="text-quiet">Gap on $100,000 · </span>{row[3]}</p>
                 </div>
               ))}
             </div>
             <div className="mt-4 hidden overflow-x-auto md:block">
               <table className="w-full min-w-[520px] border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                  <tr className="border-b border-line text-quiet">
                     {["Term", "Highest yield", "Cannot be called", "Gap on $100,000 a year"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {CALLABLE.filter((row) => terms.includes(row[0])).map((row) => (
-                    <tr key={row[0]} className="border-b border-[#eef2f6]">
+                    <tr key={row[0]} className="border-b border-line">
                       {row.map((cell) => <td key={cell} className="py-2 pr-3">{cell}</td>)}
                     </tr>
                   ))}
@@ -423,7 +375,7 @@ function MoneyGuidePage() {
           <h3 className="mt-6 text-lg font-semibold">What money earns without a fixed term</h3>
           <div className="mt-3 grid gap-3 md:hidden">
             {CASH.filter((row) => firms.includes(row[0])).map((row) => (
-              <div key={row[1]} className="rounded-lg border border-[#e6ebf1] p-3 text-sm">
+              <div key={row[1]} className="rounded-lg border border-line p-3 text-sm">
                 <p className="font-semibold">{row[1]}</p>
                 <p className="mt-1">{row[2]} · {row[3]} a year</p>
               </div>
@@ -432,13 +384,13 @@ function MoneyGuidePage() {
           <div className="mt-3 hidden overflow-x-auto md:block">
             <table className="w-full min-w-[520px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#d5dee8] text-[#64748b]">
+                <tr className="border-b border-line text-quiet">
                   {["Firm and cash option", "Rate", "On $100,000 a year"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {CASH.filter((row) => firms.includes(row[0])).map((row) => (
-                  <tr key={row[1]} className="border-b border-[#eef2f6]">
+                  <tr key={row[1]} className="border-b border-line">
                     {row.slice(1).map((cell) => <td key={cell} className="py-2 pr-3 align-top">{cell}</td>)}
                   </tr>
                 ))}
@@ -451,15 +403,20 @@ function MoneyGuidePage() {
           <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Common questions</h2>
           <div className="mt-4 grid gap-4">
             {QUESTIONS.map(([title, body]) => (
-              <div key={title} className="border-b border-[#e6ebf1] pb-4">
+              <div key={title} className="border-b border-line pb-4">
                 <h3 className="font-semibold">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-[#334155]">{body}</p>
+                <p className="mt-2 text-sm leading-6 text-quiet">{body}</p>
               </div>
             ))}
           </div>
         </section>
-        <footer className="bg-[#f7fbfe] px-4 py-5 text-[11px] leading-4 text-[#5a6a7a] sm:px-5">
-          <p className="text-[11px] font-bold tracking-[0.4px] text-[#12315c] uppercase">Account terms and disclosures</p>
+        <section className="border border-line bg-card p-5">
+          <h2 className="font-serif text-2xl font-medium text-navy">After you have looked at a rate</h2>
+          <p className="mt-3 text-sm leading-6 text-quiet">These instruments carry specific characteristics, including interest-rate risk if sold prior to maturity and potential call features. A rate on this page is not a recommendation.</p>
+          <Link to="/consultation" className="mt-4 inline-flex min-h-11 items-center text-sm text-navy underline decoration-brass underline-offset-4">Review the considerations with an advisor</Link>
+        </section>
+        <footer className="border border-line bg-card px-4 py-5 text-xs leading-5 text-quiet sm:px-5">
+          <p className="text-[11px] font-bold tracking-[0.4px] text-navy uppercase">Account terms and disclosures</p>
           <p className="mt-2"><strong className="font-semibold">Annual Percentage Yield (APY):</strong> The advertised APYs reflect the annualized yield based on the applicable interest rate and compounding method. The total promotional APY is determined by the qualifying deposit amount and applicable promotional terms.</p>
           <p className="mt-2"><strong className="font-semibold">Interest Rate:</strong> The interest rate is fixed for the selected CD term, subject to the applicable account agreement and promotional terms.</p>
           <p className="mt-2"><strong className="font-semibold">Early Withdrawal Penalty:</strong> An early withdrawal penalty applies to withdrawals made before maturity. The applicable penalty is described in the account agreement and Truth in Savings disclosures. Early withdrawal may reduce earnings.</p>
@@ -471,6 +428,7 @@ function MoneyGuidePage() {
           <p className="mt-3 text-[#8a9aaa]">{company}. © {new Date().getFullYear()}</p>
         </footer>
       </article>
-    </main>
+      <Proceed note="The figures above are published lists and an illustration. Suitability is a separate conversation." />
+    </PublicFrame>
   );
 }

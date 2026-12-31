@@ -11,10 +11,16 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AdvisorsRouteImport } from './routes/advisors'
 import { Route as ApplicationRouteImport } from './routes/application'
+import { Route as ApproachRouteImport } from './routes/approach'
 import { Route as BrokeredCdsRouteImport } from './routes/brokered-cds'
 import { Route as CallRouteImport } from './routes/call'
+import { Route as ConsultationRouteImport } from './routes/consultation'
+import { Route as ContactRouteImport } from './routes/contact'
 import { Route as EmailLogoRouteImport } from './routes/email-logo'
+import { Route as FixedIncomeRouteImport } from './routes/fixed-income'
+import { Route as InsightsRouteImport } from './routes/insights'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MoneyGuideRouteImport } from './routes/money-guide'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
@@ -37,9 +43,19 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdvisorsRoute = AdvisorsRouteImport.update({
+  id: '/advisors',
+  path: '/advisors',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApplicationRoute = ApplicationRouteImport.update({
   id: '/application',
   path: '/application',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApproachRoute = ApproachRouteImport.update({
+  id: '/approach',
+  path: '/approach',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BrokeredCdsRoute = BrokeredCdsRouteImport.update({
@@ -52,9 +68,29 @@ const CallRoute = CallRouteImport.update({
   path: '/call',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConsultationRoute = ConsultationRouteImport.update({
+  id: '/consultation',
+  path: '/consultation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EmailLogoRoute = EmailLogoRouteImport.update({
   id: '/email-logo',
   path: '/email-logo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FixedIncomeRoute = FixedIncomeRouteImport.update({
+  id: '/fixed-income',
+  path: '/fixed-income',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InsightsRoute = InsightsRouteImport.update({
+  id: '/insights',
+  path: '/insights',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -116,10 +152,16 @@ const ApiCronMailStatusRoute = ApiCronMailStatusRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/advisors': typeof AdvisorsRoute
   '/application': typeof ApplicationRoute
+  '/approach': typeof ApproachRoute
   '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
+  '/consultation': typeof ConsultationRoute
+  '/contact': typeof ContactRoute
   '/email-logo': typeof EmailLogoRoute
+  '/fixed-income': typeof FixedIncomeRoute
+  '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
   '/money-guide': typeof MoneyGuideRoute
   '/onboarding': typeof OnboardingRoute
@@ -135,10 +177,16 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/advisors': typeof AdvisorsRoute
   '/application': typeof ApplicationRoute
+  '/approach': typeof ApproachRoute
   '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
+  '/consultation': typeof ConsultationRoute
+  '/contact': typeof ContactRoute
   '/email-logo': typeof EmailLogoRoute
+  '/fixed-income': typeof FixedIncomeRoute
+  '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
   '/money-guide': typeof MoneyGuideRoute
   '/onboarding': typeof OnboardingRoute
@@ -155,10 +203,16 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/advisors': typeof AdvisorsRoute
   '/application': typeof ApplicationRoute
+  '/approach': typeof ApproachRoute
   '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
+  '/consultation': typeof ConsultationRoute
+  '/contact': typeof ContactRoute
   '/email-logo': typeof EmailLogoRoute
+  '/fixed-income': typeof FixedIncomeRoute
+  '/insights': typeof InsightsRoute
   '/login': typeof LoginRoute
   '/money-guide': typeof MoneyGuideRoute
   '/onboarding': typeof OnboardingRoute
@@ -176,10 +230,16 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/advisors'
     | '/application'
+    | '/approach'
     | '/brokered-cds'
     | '/call'
+    | '/consultation'
+    | '/contact'
     | '/email-logo'
+    | '/fixed-income'
+    | '/insights'
     | '/login'
     | '/money-guide'
     | '/onboarding'
@@ -195,10 +255,16 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
+    | '/advisors'
     | '/application'
+    | '/approach'
     | '/brokered-cds'
     | '/call'
+    | '/consultation'
+    | '/contact'
     | '/email-logo'
+    | '/fixed-income'
+    | '/insights'
     | '/login'
     | '/money-guide'
     | '/onboarding'
@@ -214,10 +280,16 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
+    | '/advisors'
     | '/application'
+    | '/approach'
     | '/brokered-cds'
     | '/call'
+    | '/consultation'
+    | '/contact'
     | '/email-logo'
+    | '/fixed-income'
+    | '/insights'
     | '/login'
     | '/money-guide'
     | '/onboarding'
@@ -234,10 +306,16 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
+  AdvisorsRoute: typeof AdvisorsRoute
   ApplicationRoute: typeof ApplicationRoute
+  ApproachRoute: typeof ApproachRoute
   BrokeredCdsRoute: typeof BrokeredCdsRoute
   CallRoute: typeof CallRoute
+  ConsultationRoute: typeof ConsultationRoute
+  ContactRoute: typeof ContactRoute
   EmailLogoRoute: typeof EmailLogoRoute
+  FixedIncomeRoute: typeof FixedIncomeRoute
+  InsightsRoute: typeof InsightsRoute
   LoginRoute: typeof LoginRoute
   MoneyGuideRoute: typeof MoneyGuideRoute
   OnboardingRoute: typeof OnboardingRoute
@@ -267,11 +345,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/advisors': {
+      id: '/advisors'
+      path: '/advisors'
+      fullPath: '/advisors'
+      preLoaderRoute: typeof AdvisorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/application': {
       id: '/application'
       path: '/application'
       fullPath: '/application'
       preLoaderRoute: typeof ApplicationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approach': {
+      id: '/approach'
+      path: '/approach'
+      fullPath: '/approach'
+      preLoaderRoute: typeof ApproachRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/brokered-cds': {
@@ -288,11 +380,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CallRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/consultation': {
+      id: '/consultation'
+      path: '/consultation'
+      fullPath: '/consultation'
+      preLoaderRoute: typeof ConsultationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/email-logo': {
       id: '/email-logo'
       path: '/email-logo'
       fullPath: '/email-logo'
       preLoaderRoute: typeof EmailLogoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/fixed-income': {
+      id: '/fixed-income'
+      path: '/fixed-income'
+      fullPath: '/fixed-income'
+      preLoaderRoute: typeof FixedIncomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/insights': {
+      id: '/insights'
+      path: '/insights'
+      fullPath: '/insights'
+      preLoaderRoute: typeof InsightsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -378,10 +498,16 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
+  AdvisorsRoute: AdvisorsRoute,
   ApplicationRoute: ApplicationRoute,
+  ApproachRoute: ApproachRoute,
   BrokeredCdsRoute: BrokeredCdsRoute,
   CallRoute: CallRoute,
+  ConsultationRoute: ConsultationRoute,
+  ContactRoute: ContactRoute,
   EmailLogoRoute: EmailLogoRoute,
+  FixedIncomeRoute: FixedIncomeRoute,
+  InsightsRoute: InsightsRoute,
   LoginRoute: LoginRoute,
   MoneyGuideRoute: MoneyGuideRoute,
   OnboardingRoute: OnboardingRoute,

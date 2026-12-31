@@ -22,6 +22,15 @@
   --color-danger: #1d8ece;
   --color-danger-bg: #9bd4f5;
   --color-soft: #6cc4ee;
+  --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --color-ink: #1c2430;
+  --color-navy: #1a2744;
+  --color-paper: #f4f1eb;
+  --color-card: #fffcf8;
+  --color-stone: #e4ddd2;
+  --color-brass: #8a704b;
+  --color-quiet: #5c6570;
+  --color-line: #d9d2c6;
 }
 
 @layer base {
@@ -48,6 +57,10 @@
   h2,
   h3 {
     color: var(--color-heading);
+  }
+
+  .public-site :where(h1, h2, h3) {
+    color: var(--color-navy);
   }
 
   label {
