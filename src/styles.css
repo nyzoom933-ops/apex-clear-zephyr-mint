@@ -63,6 +63,10 @@
     color: var(--color-navy);
   }
 
+  html:has(.public-site) {
+    scroll-behavior: smooth;
+  }
+
   label {
     color: var(--color-primary);
   }

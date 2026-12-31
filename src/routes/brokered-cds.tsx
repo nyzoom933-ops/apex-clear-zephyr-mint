@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useBrand } from "@/components/site-header";
 import { Proceed, PublicFrame } from "@/components/public-site";
 import { getInsperexBestRates } from "@/lib/insperex-cds.functions";
@@ -160,7 +160,7 @@ function BrokeredCdsPage() {
           <h2 className="text-xl font-semibold">Talk with {company}</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#3d3d3d]">A specialist can walk through the issuing bank, whether the CD can be called, and how the interest will be paid. This page is not an offer or a commitment to sell a particular CD.</p>
           <div className="mt-4 flex flex-wrap gap-3">
-            {invite ? <a className="inline-flex min-h-11 items-center bg-navy px-4 text-sm text-card" href={apply}>Continue an application already in progress</a> : <Link to="/consultation" className="inline-flex min-h-11 items-center bg-navy px-4 text-sm text-card">Discuss how a certificate may fit</Link>}
+            {invite ? <a className="inline-flex min-h-11 items-center bg-navy px-4 text-sm text-card" href={apply}>Continue an application already in progress</a> : <a href="/#contact" className="inline-flex min-h-11 items-center bg-navy px-4 text-sm text-card">Discuss how a certificate may fit</a>}
             {phone && !invite ? <a className="inline-flex min-h-11 items-center border border-line px-4 text-sm text-navy" href={`tel:${tel}`}>Speak with a member of our team</a> : null}
           </div>
         </section>

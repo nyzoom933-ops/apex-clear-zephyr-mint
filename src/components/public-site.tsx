@@ -4,12 +4,12 @@ import { useBrand } from "@/components/site-header";
 import { submitPrivateInquiry, type PublicAdvisor } from "@/lib/public-site.functions";
 
 const NAV = [
-  { href: "/approach", label: "Approach" },
-  { href: "/fixed-income", label: "Fixed income" },
-  { href: "/money-guide", label: "Rates" },
-  { href: "/advisors", label: "Advisors" },
-  { href: "/insights", label: "Insights" },
-  { href: "/contact", label: "Contact" },
+  { href: "/#approach", label: "Approach" },
+  { href: "/#fixed-income", label: "Fixed income" },
+  { href: "/#rates", label: "Rates" },
+  { href: "/#advisors", label: "Advisors" },
+  { href: "/#insights", label: "Insights" },
+  { href: "/#contact", label: "Contact" },
 ] as const;
 
 export function useFirm() {
@@ -25,19 +25,19 @@ export function PublicFrame({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="public-site min-h-screen bg-paper text-ink">
-      <header className="border-b border-line bg-paper">
+      <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4">
           <Link to="/" className="flex min-w-0 items-center" onClick={() => setOpen(false)}>
             {logo ? <img src={logo} alt={company} className="h-9 w-auto max-w-[180px] object-contain" /> : <span className="font-serif text-lg text-navy">{company}</span>}
           </Link>
           <nav className="hidden items-center gap-5 text-sm text-quiet lg:flex" aria-label="Primary">
             {NAV.map((item) => (
-              <Link key={item.href} to={item.href} className="hover:text-navy">{item.label}</Link>
+              <a key={item.href} href={item.href} className="hover:text-navy">{item.label}</a>
             ))}
           </nav>
           <div className="flex items-center gap-3">
             {phone ? <a className="hidden text-sm text-navy sm:inline" href={`tel:${tel}`}>{phone}</a> : null}
-            <Link to="/consultation" className="hidden min-h-11 items-center bg-navy px-4 text-sm text-card sm:inline-flex">Arrange a discussion</Link>
+            <a href="/#contact" className="hidden min-h-11 items-center bg-navy px-4 text-sm text-card sm:inline-flex">Arrange a discussion</a>
             <button type="button" className="min-h-11 min-w-11 border border-line px-3 text-sm text-navy lg:hidden" aria-expanded={open} aria-controls="public-menu" onClick={() => setOpen((value) => !value)}>{open ? "Close" : "Menu"}</button>
           </div>
         </div>
@@ -45,9 +45,9 @@ export function PublicFrame({ children }: { children: ReactNode }) {
           <nav id="public-menu" className="border-t border-line px-5 py-3 lg:hidden" aria-label="Primary">
             <div className="grid gap-1">
               {NAV.map((item) => (
-                <Link key={item.href} to={item.href} className="flex min-h-11 items-center text-navy" onClick={() => setOpen(false)}>{item.label}</Link>
+                <a key={item.href} href={item.href} className="flex min-h-11 items-center text-navy" onClick={() => setOpen(false)}>{item.label}</a>
               ))}
-              <Link to="/consultation" className="flex min-h-11 items-center text-navy" onClick={() => setOpen(false)}>Arrange a discussion</Link>
+              <a href="/#contact" className="flex min-h-11 items-center text-navy" onClick={() => setOpen(false)}>Arrange a discussion</a>
               {phone ? <a className="flex min-h-11 items-center text-navy" href={`tel:${tel}`}>{phone}</a> : null}
             </div>
           </nav>
@@ -62,8 +62,7 @@ export function PublicFrame({ children }: { children: ReactNode }) {
             {phone ? <p className="mt-4 text-sm text-navy"><a href={`tel:${tel}`}>{phone}</a><span className="text-quiet"> · Weekdays. If we are with a client, we return the call.</span></p> : null}
           </div>
           <div className="grid grid-cols-2 gap-2 text-sm">
-            {NAV.map((item) => <Link key={item.href} to={item.href} className="min-h-11 text-quiet hover:text-navy">{item.label}</Link>)}
-            <Link to="/consultation" className="min-h-11 text-quiet hover:text-navy">Consultation</Link>
+            {NAV.map((item) => <a key={item.href} href={item.href} className="min-h-11 text-quiet hover:text-navy">{item.label}</a>)}
             <Link to="/login" className="min-h-11 text-quiet hover:text-navy">Client sign in</Link>
           </div>
         </div>
@@ -100,18 +99,18 @@ export function Proceed({ note }: { note?: string }) {
         <h2 className="font-serif text-3xl font-medium text-navy">How would you like to proceed?</h2>
         {note ? <p className="mt-3 max-w-2xl text-sm leading-6 text-quiet">{note}</p> : null}
         <div className="mt-8 grid gap-px bg-line sm:grid-cols-3">
-          <a className="bg-card p-6 hover:bg-paper" href={phone ? `tel:${tel}` : "/contact"}>
+          <a className="bg-card p-6 hover:bg-paper" href={phone ? `tel:${tel}` : "/#contact"}>
             <p className="font-serif text-xl text-navy">Request a conversation</p>
             <p className="mt-3 text-sm leading-6 text-quiet">Speak with a member of our team about your current situation and objectives.{phone ? ` ${phone}.` : ""}</p>
           </a>
-          <Link to="/contact" className="bg-card p-6 hover:bg-paper">
+          <a href="/#contact" className="bg-card p-6 hover:bg-paper">
             <p className="font-serif text-xl text-navy">Submit a private inquiry</p>
             <p className="mt-3 text-sm leading-6 text-quiet">Share a few details. We will respond at a time that suits you.</p>
-          </Link>
-          <Link to="/consultation" className="bg-card p-6 hover:bg-paper">
+          </a>
+          <a href="/#contact" className="bg-card p-6 hover:bg-paper">
             <p className="font-serif text-xl text-navy">Arrange a private discussion</p>
             <p className="mt-3 text-sm leading-6 text-quiet">Request a time with an advisor to explore suitability and context. We confirm the appointment by reply.</p>
-          </Link>
+          </a>
         </div>
       </div>
     </section>
