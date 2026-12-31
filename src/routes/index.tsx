@@ -78,18 +78,10 @@ function HomePage() {
             </div>
           ))}
         </div>
-        <div className="mx-auto grid max-w-6xl gap-8 px-5 pb-16 lg:grid-cols-2">
-          <div className="bg-navy p-8 text-card">
-            <h2 className="font-serif text-3xl font-medium text-card">Fixed income, held quietly</h2>
-            <p className="mt-4 text-sm leading-7 text-stone">For clients who would rather understand a holding than be hurried into one. The work is a conversation about time, income, and what should stay liquid.</p>
-          </div>
-          <div className="border border-line bg-card p-8">
-            <h2 className="font-serif text-3xl font-medium text-navy">A conversation, not a funnel</h2>
-            <ol className="mt-5 grid gap-4 text-sm leading-6 text-quiet">
-              <li><span className="text-navy">1. You tell us what the money is for.</span> Timing, tax situation, and other deposits at the same banks matter.</li>
-              <li><span className="text-navy">2. We set the certificate beside the alternatives.</span> Treasuries and cash balances are part of that comparison.</li>
-              <li><span className="text-navy">3. You decide, including the decision to wait.</span> Nothing on this page places an order.</li>
-            </ol>
+        <div className="mx-auto max-w-6xl px-5 pb-16">
+          <div className="bg-action p-8 text-on-primary">
+            <h2 className="font-serif text-3xl font-medium text-on-primary">Fixed income, held quietly</h2>
+            <p className="mt-4 text-sm leading-7 text-on-primary/80">For clients who would rather understand a holding than be hurried into one. The work is a conversation about time, income, and what should stay liquid.</p>
           </div>
         </div>
       </section>

@@ -93,6 +93,10 @@
   color: var(--color-on-primary);
 }
 
+.public-site :is(.bg-navy, .bg-action) :where(h1, h2, h3) {
+  color: var(--color-on-primary);
+}
+
 @keyframes fade-slide {
   from {
     opacity: 0;
