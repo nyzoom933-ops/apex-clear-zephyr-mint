@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ArrowLeftRight, Eye, Landmark, Layers, Percent, PhoneOff, Scale, Shield, Wallet, type LucideIcon } from "lucide-react";
 import { InquiryForm, Kicker, PublicFrame, useFirm } from "@/components/public-site";
 import { RatesGuide } from "@/components/rates-guide";
 import { getPromo } from "@/lib/admin.functions";
@@ -23,17 +24,23 @@ export const Route = createFileRoute("/")({
   component: HomePage,
 });
 
-const LIMITS = [
-  ["If you may need the money", "Selling before maturity is a market sale. The price can be below what you paid. Insurance does not cover that difference."],
-  ["If the bank can call it", "A callable certificate can be repaid early, often after rates have fallen. The extra yield is the price of that possibility."],
-  ["If you already bank there", "FDIC coverage is per depositor, per bank, per ownership category. Other deposits at the same bank count toward the limit."],
-  ["If the comparison is only the headline", "A Treasury of the same length is free of state income tax. Cash can be used without a sale. Either may fit better."],
+const PRINCIPLES: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: Eye, title: "Clarity", body: "We show the rate, the term, the issuer, and the ways the holding can disappoint. A higher number is not, by itself, a reason to proceed." },
+  { icon: Scale, title: "Suitability", body: "A callable certificate, a long maturity, or a sale before maturity can be the wrong shape for the need. We say so when that is the case." },
+  { icon: Layers, title: "Context", body: "Cash, Treasuries, and certificates are looked at together. The choice is about the role of the money, not about filling an order." },
 ];
 
-const NOTES = [
-  ["Selling before maturity is a price, not a penalty", "A bank certificate usually charges a set number of days of interest if you leave early. A brokered certificate is sold at that day’s price. If the money has a date, the maturity should respect it."],
-  ["The brokerage name is not the insurance", "Coverage comes from the issuing bank, generally up to $250,000 per depositor, per bank, per ownership category. Two certificates from the same bank are added together."],
-  ["A higher yield can be the price of a call", "Banks tend to repay a callable certificate when they can refinance more cheaply. The non-callable alternative is often a lower yield. The gap is the cost of knowing the term."],
+const LIMITS: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: Wallet, title: "If you may need the money", body: "Selling before maturity is a market sale. The price can be below what you paid. Insurance does not cover that difference." },
+  { icon: PhoneOff, title: "If the bank can call it", body: "A callable certificate can be repaid early, often after rates have fallen. The extra yield is the price of that possibility." },
+  { icon: Landmark, title: "If you already bank there", body: "FDIC coverage is per depositor, per bank, per ownership category. Other deposits at the same bank count toward the limit." },
+  { icon: Percent, title: "If the comparison is only the headline", body: "A Treasury of the same length is free of state income tax. Cash can be used without a sale. Either may fit better." },
+];
+
+const NOTES: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: ArrowLeftRight, title: "Selling before maturity is a price, not a penalty", body: "A bank certificate usually charges a set number of days of interest if you leave early. A brokered certificate is sold at that day’s price. If the money has a date, the maturity should respect it." },
+  { icon: Shield, title: "The brokerage name is not the insurance", body: "Coverage comes from the issuing bank, generally up to $250,000 per depositor, per bank, per ownership category. Two certificates from the same bank are added together." },
+  { icon: Scale, title: "A higher yield can be the price of a call", body: "Banks tend to repay a callable certificate when they can refinance more cheaply. The non-callable alternative is often a lower yield. The gap is the cost of knowing the term." },
 ];
 
 function initials(name: string) {
@@ -60,29 +67,13 @@ function HomePage() {
             <p className="text-sm leading-6 text-quiet">A certificate is not a plan. It is a dated promise from a bank, held through a brokerage, with a known rate and a known end. Whether it belongs depends on what else is already there, and on what the money is for.</p>
           </aside>
         </div>
-        <ul className="mx-auto grid max-w-6xl grid-cols-3 gap-4 px-5 pb-16 sm:gap-8">
-          {[
-            ["/money-guide/icons/lock.png", "Held to a date"],
-            ["/money-guide/icons/shield.png", "Insured by the bank"],
-            ["/money-guide/icons/vault.png", "A stated rate"],
-          ].map(([src, label]) => (
-            <li key={label} className="text-center">
-              <img src={src} alt="" className="mx-auto h-24 w-24 object-contain sm:h-32 sm:w-32" />
-              <p className="mt-2 text-sm text-navy">{label}</p>
-            </li>
-          ))}
-        </ul>
       </section>
 
       <section id="approach" className="scroll-mt-24 border-t border-line">
         <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:grid-cols-3">
-          {[
-            ["Clarity", "We show the rate, the term, the issuer, and the ways the holding can disappoint. A higher number is not, by itself, a reason to proceed."],
-            ["Suitability", "A callable certificate, a long maturity, or a sale before maturity can be the wrong shape for the need. We say so when that is the case."],
-            ["Context", "Cash, Treasuries, and certificates are looked at together. The choice is about the role of the money, not about filling an order."],
-          ].map(([title, body]) => (
+          {PRINCIPLES.map(({ icon: Icon, title, body }) => (
             <div key={title}>
-              <h2 className="font-serif text-2xl text-navy">{title}</h2>
+              <h2 className="flex items-center gap-3 font-serif text-2xl text-navy"><Icon className="size-5 shrink-0 stroke-[1.5] text-brass" aria-hidden="true" />{title}</h2>
               <p className="mt-3 text-sm leading-6 text-quiet">{body}</p>
             </div>
           ))}
@@ -109,9 +100,9 @@ function HomePage() {
           <h2 className="mt-4 max-w-2xl font-serif text-4xl font-medium text-navy">Brokered certificates, in context</h2>
           <p className="mt-4 max-w-2xl text-sm leading-7 text-quiet">A stated rate, held in a brokerage account, with an end date. Principal is returned at maturity unless you place a new order. These certificates do not renew on their own.</p>
           <div className="mt-8 grid gap-px bg-line sm:grid-cols-2">
-            {LIMITS.map(([title, body]) => (
+            {LIMITS.map(({ icon: Icon, title, body }) => (
               <div key={title} className="bg-card p-6">
-                <h3 className="font-serif text-xl text-navy">{title}</h3>
+                <h3 className="flex items-center gap-3 font-serif text-xl text-navy"><Icon className="size-5 shrink-0 stroke-[1.5] text-brass" aria-hidden="true" />{title}</h3>
                 <p className="mt-2 text-sm leading-6 text-quiet">{body}</p>
               </div>
             ))}
@@ -152,9 +143,9 @@ function HomePage() {
           <Kicker>Insights</Kicker>
           <h2 className="mt-4 font-serif text-4xl font-medium text-navy">A few things worth reading slowly</h2>
           <div className="mt-8 grid gap-8">
-            {NOTES.map(([title, body]) => (
+            {NOTES.map(({ icon: Icon, title, body }) => (
               <article key={title} className="border-t border-line pt-6">
-                <h3 className="font-serif text-2xl text-navy">{title}</h3>
+                <h3 className="flex items-start gap-3 font-serif text-2xl text-navy"><Icon className="mt-1 size-5 shrink-0 stroke-[1.5] text-brass" aria-hidden="true" />{title}</h3>
                 <p className="mt-3 text-sm leading-7 text-quiet">{body}</p>
               </article>
             ))}
