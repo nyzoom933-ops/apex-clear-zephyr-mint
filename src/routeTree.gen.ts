@@ -16,6 +16,7 @@ import { Route as ApplicationRouteImport } from './routes/application'
 import { Route as ApproachRouteImport } from './routes/approach'
 import { Route as BrokeredCdsRouteImport } from './routes/brokered-cds'
 import { Route as CallRouteImport } from './routes/call'
+import { Route as ConsiderationsRouteImport } from './routes/considerations'
 import { Route as ConsultationRouteImport } from './routes/consultation'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as EmailLogoRouteImport } from './routes/email-logo'
@@ -66,6 +67,11 @@ const BrokeredCdsRoute = BrokeredCdsRouteImport.update({
 const CallRoute = CallRouteImport.update({
   id: '/call',
   path: '/call',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConsiderationsRoute = ConsiderationsRouteImport.update({
+  id: '/considerations',
+  path: '/considerations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConsultationRoute = ConsultationRouteImport.update({
@@ -157,6 +163,7 @@ export interface FileRoutesByFullPath {
   '/approach': typeof ApproachRoute
   '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
+  '/considerations': typeof ConsiderationsRoute
   '/consultation': typeof ConsultationRoute
   '/contact': typeof ContactRoute
   '/email-logo': typeof EmailLogoRoute
@@ -182,6 +189,7 @@ export interface FileRoutesByTo {
   '/approach': typeof ApproachRoute
   '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
+  '/considerations': typeof ConsiderationsRoute
   '/consultation': typeof ConsultationRoute
   '/contact': typeof ContactRoute
   '/email-logo': typeof EmailLogoRoute
@@ -208,6 +216,7 @@ export interface FileRoutesById {
   '/approach': typeof ApproachRoute
   '/brokered-cds': typeof BrokeredCdsRoute
   '/call': typeof CallRoute
+  '/considerations': typeof ConsiderationsRoute
   '/consultation': typeof ConsultationRoute
   '/contact': typeof ContactRoute
   '/email-logo': typeof EmailLogoRoute
@@ -235,6 +244,7 @@ export interface FileRouteTypes {
     | '/approach'
     | '/brokered-cds'
     | '/call'
+    | '/considerations'
     | '/consultation'
     | '/contact'
     | '/email-logo'
@@ -260,6 +270,7 @@ export interface FileRouteTypes {
     | '/approach'
     | '/brokered-cds'
     | '/call'
+    | '/considerations'
     | '/consultation'
     | '/contact'
     | '/email-logo'
@@ -285,6 +296,7 @@ export interface FileRouteTypes {
     | '/approach'
     | '/brokered-cds'
     | '/call'
+    | '/considerations'
     | '/consultation'
     | '/contact'
     | '/email-logo'
@@ -311,6 +323,7 @@ export interface RootRouteChildren {
   ApproachRoute: typeof ApproachRoute
   BrokeredCdsRoute: typeof BrokeredCdsRoute
   CallRoute: typeof CallRoute
+  ConsiderationsRoute: typeof ConsiderationsRoute
   ConsultationRoute: typeof ConsultationRoute
   ContactRoute: typeof ContactRoute
   EmailLogoRoute: typeof EmailLogoRoute
@@ -378,6 +391,13 @@ declare module '@tanstack/react-router' {
       path: '/call'
       fullPath: '/call'
       preLoaderRoute: typeof CallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/considerations': {
+      id: '/considerations'
+      path: '/considerations'
+      fullPath: '/considerations'
+      preLoaderRoute: typeof ConsiderationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/consultation': {
@@ -503,6 +523,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApproachRoute: ApproachRoute,
   BrokeredCdsRoute: BrokeredCdsRoute,
   CallRoute: CallRoute,
+  ConsiderationsRoute: ConsiderationsRoute,
   ConsultationRoute: ConsultationRoute,
   ContactRoute: ContactRoute,
   EmailLogoRoute: EmailLogoRoute,

@@ -27,25 +27,6 @@ const TERM_MONTHS: Record<string, number> = {
   "4 years": 48,
   "5 years": 60,
 };
-const FEES = [
-  ["Edward Jones", "Markup inside the price", "Up to 2%", "Up to 0.75%"],
-  ["Fidelity", "$0", "$1 per $1,000, $250 at most", "$1 per $1,000, $250 at most"],
-  ["Morgan Stanley", "No separate charge shown", "Markup, ask for it", "Markdown, ask for it"],
-  ["Schwab", "$0", "$1 per $1,000, $10 to $250", "$1 per $1,000, $10 to $250"],
-  ["Vanguard", "$0", "$1 per $1,000, $250 at most", "No commission"],
-];
-const CASH = [
-  ["Edward Jones", "Edward Jones Money Market Fund, Investment Shares", "3.49%", "$3,490"],
-  ["Fidelity", "Fidelity, SPAXX money market fund", "3.79%", "$3,790"],
-  ["Morgan Stanley", "Morgan Stanley U.S. Government Money Market Trust", "3.76%", "$3,760"],
-  ["Schwab", "Schwab, SWVXX money market fund", "4.02%", "$4,020"],
-  ["Vanguard", "Vanguard Cash Plus Account", "3.75%", "$3,750"],
-];
-const CALLABLE = [
-  ["12 months", "4.90%", "4.85%", "$50"],
-  ["2 years", "5.05%", "5.00%", "$50"],
-  ["5 years", "5.40%", "5.10%", "$300"],
-];
 const BANK_LOGOS = [
   { src: "/money-guide/logos/edward-jones.png", name: "Edward Jones" },
   { src: "/money-guide/logos/fidelity.png", name: "Fidelity" },
@@ -277,103 +258,6 @@ export function RatesGuide({ offer }: { offer: PromoOffer }) {
               </div>
             </div>
         </section>
-        <section id="costs">
-          <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>What each firm charges to buy and to sell</h2>
-          <p className="mt-3 text-sm leading-6 text-quiet">The rows follow the firms you selected above. Edward Jones figures are maximums.</p>
-          <div className="mt-4 grid gap-3 md:hidden">
-            {FEES.filter((row) => firms.includes(row[0])).map((row) => (
-              <div key={row[0]} className={`rounded-lg border border-line p-3 text-sm ${active.firm === row[0] ? "bg-stone" : ""}`}>
-                <p className="font-semibold">{row[0]}</p>
-                <p className="mt-2"><span className="text-quiet">New CD · </span>{row[1]}</p>
-                <p className="mt-1"><span className="text-quiet">Older CD · </span>{row[2]}</p>
-                <p className="mt-1"><span className="text-quiet">Sell early · </span>{row[3]}</p>
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-line text-quiet">
-                  {["Firm", "Buy a new CD", "Buy an older CD", "Sell early"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {FEES.filter((row) => firms.includes(row[0])).map((row) => (
-                  <tr key={row[0]} className={`border-b border-line ${active.firm === row[0] ? "bg-stone" : ""}`}>
-                    {row.map((cell, index) => <td key={`${row[0]}-${index}`} className="py-2 pr-3 align-top">{cell}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-4 text-[15px] leading-7">On $100,000, an older CD costs $100 to buy at Fidelity, Schwab, or Vanguard, and up to $2,000 at Edward Jones. Selling it early costs $0 at Vanguard, $100 at Fidelity or Schwab, and up to $750 at Edward Jones.</p>
-        </section>
-        {firms.includes("Fidelity") ? (
-          <section>
-            <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Can the bank end it early?</h2>
-            <p className="mt-4 text-[15px] leading-7">Of these five public lists, only Fidelity prints both figures. On December 24, 2026 its highest 5-year yield was 5.40%, and 5.10% for a CD that cannot be called. Shorter than a year, there was no gap.</p>
-            <div className="mt-4 grid gap-3 md:hidden">
-              {CALLABLE.filter((row) => terms.includes(row[0])).map((row) => (
-                <div key={row[0]} className="rounded-lg border border-line p-3 text-sm">
-                  <p className="font-semibold">{row[0]}</p>
-                  <p className="mt-2"><span className="text-quiet">Highest · </span>{row[1]}</p>
-                  <p className="mt-1"><span className="text-quiet">Cannot be called · </span>{row[2]}</p>
-                  <p className="mt-1"><span className="text-quiet">Gap on $100,000 · </span>{row[3]}</p>
-                </div>
-              ))}
-            </div>
-            <div className="mt-4 hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[520px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-line text-quiet">
-                    {["Term", "Highest yield", "Cannot be called", "Gap on $100,000 a year"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {CALLABLE.filter((row) => terms.includes(row[0])).map((row) => (
-                    <tr key={row[0]} className="border-b border-line">
-                      {row.map((cell) => <td key={cell} className="py-2 pr-3">{cell}</td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ) : null}
-        <section>
-          <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>E*TRADE sells bank CDs instead</h2>
-          <p className="mt-4 text-[15px] leading-7">E*TRADE’s list is for bank CDs of Morgan Stanley Private Bank: 4.25% APY for 6 months, 4.80% for 1 year, 5.00% for 2 years, and 4.80% for 5 years, as of December 24, 2026. You cannot sell that kind of CD. The same bank pays 5.00% for 1 year through a Morgan Stanley advisor.</p>
-        </section>
-        <section>
-          <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Check the Treasury and the cash balance first</h2>
-          <p className="mt-4 text-[15px] leading-7">On December 24, 2026, Treasury yields were 4.66% for 6 months, 4.77% for 1 year, and 4.86% for 5 years. That interest is free of state income tax.</p>
-          <h3 className="mt-6 text-lg font-semibold">What money earns without a fixed term</h3>
-          <div className="mt-3 grid gap-3 md:hidden">
-            {CASH.filter((row) => firms.includes(row[0])).map((row) => (
-              <div key={row[1]} className="rounded-lg border border-line p-3 text-sm">
-                <p className="font-semibold">{row[1]}</p>
-                <p className="mt-1">{row[2]} · {row[3]} a year</p>
-              </div>
-            ))}
-          </div>
-          <div className="mt-3 hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[520px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-line text-quiet">
-                  {["Firm and cash option", "Rate", "On $100,000 a year"].map((heading) => <th key={heading} className="py-2 pr-3 font-semibold">{heading}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {CASH.filter((row) => firms.includes(row[0])).map((row) => (
-                  <tr key={row[1]} className="border-b border-line">
-                    {row.slice(1).map((cell) => <td key={cell} className="py-2 pr-3 align-top">{cell}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-4 text-[15px] leading-7">Cash that is not placed anywhere earns far less: 0.01% at Schwab, 0.01% in a Morgan Stanley brokerage account, and 0.18% at Edward Jones. On $100,000 that is $10, $10, and $180 a year.</p>
-        </section>
         <section id="questions">
           <h2 className="text-2xl font-semibold sm:text-3xl" style={{ fontFamily: '"Source Serif 4", Georgia, serif' }}>Common questions</h2>
           <div className="mt-4 grid gap-4">
@@ -384,6 +268,7 @@ export function RatesGuide({ offer }: { offer: PromoOffer }) {
               </div>
             ))}
           </div>
+          <a href="/considerations" className="mt-6 inline-flex min-h-11 items-center bg-navy px-5 text-sm text-card">Costs, call features, and alternatives</a>
         </section>
         <section className="border border-line bg-card p-5">
           <h2 className="font-serif text-2xl font-medium text-navy">After you have looked at a rate</h2>
