@@ -202,12 +202,12 @@ export function RatesGuide({ offer }: { offer: PromoOffer }) {
             <p className="text-xs tracking-[0.16em] text-brass uppercase">When it applies</p>
             <h2 className="mt-2 font-serif text-2xl font-medium text-navy">An additional rate</h2>
             <p className="mt-2 text-sm leading-6 text-quiet">{offer.intro?.trim() || "A bonus for new clients, added to the published rate for the full term. It is not part of the brokerage lists above."}</p>
+            <p className="mt-2 text-sm leading-6 text-quiet">Each amount applies to any term.</p>
             {offer.tiers.length ? (
               <div className="mt-4 grid gap-2 md:hidden">
                 {offer.tiers.map((tier) => (
-                  <div key={tier.id} className={`border border-line bg-card px-3 py-2 text-sm ${selectedTier?.id === tier.id && newClient ? "bg-stone" : ""}`}>
+                  <div key={tier.id} className={`flex items-center justify-between gap-3 border border-line bg-card px-3 py-2 text-sm ${selectedTier?.id === tier.id && newClient ? "bg-stone" : ""}`}>
                     <p className="font-semibold">{amountRange(tier)}</p>
-                    <p className="text-quiet">{tier.months.map((month) => `${month} mo`).join(", ")}</p>
                     <p className="font-semibold text-navy">{formatBonus(tier.bonusPercent)}</p>
                   </div>
                 ))}
@@ -218,14 +218,13 @@ export function RatesGuide({ offer }: { offer: PromoOffer }) {
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
                     <tr className="border-b border-line text-quiet">
-                      {["Amount", "Terms", "Additional rate"].map((heading) => <th key={heading} className="px-3 py-2 font-semibold">{heading}</th>)}
+                      {["Amount", "Additional rate"].map((heading) => <th key={heading} className="px-3 py-2 font-semibold">{heading}</th>)}
                     </tr>
                   </thead>
                   <tbody>
                     {offer.tiers.map((tier) => (
                       <tr key={tier.id} className={`border-b border-line ${selectedTier?.id === tier.id && newClient ? "bg-stone" : ""}`}>
                         <td className="px-3 py-2">{amountRange(tier)}</td>
-                        <td className="px-3 py-2">{tier.months.map((month) => `${month} mo`).join(", ")}</td>
                         <td className="px-3 py-2 font-semibold text-navy">{formatBonus(tier.bonusPercent)}</td>
                       </tr>
                     ))}
