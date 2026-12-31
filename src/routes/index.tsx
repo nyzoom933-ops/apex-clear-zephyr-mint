@@ -45,19 +45,23 @@ function HomePage() {
   const { offer, advisors } = Route.useLoaderData();
   return (
     <PublicFrame>
-      <section className="mx-auto grid max-w-6xl gap-12 px-5 py-16 sm:py-24 lg:grid-cols-[1.3fr_0.7fr] lg:items-end">
-        <div>
-          <Kicker>{company}</Kicker>
-          <h1 className="mt-4 max-w-xl font-serif text-4xl leading-tight font-medium text-navy sm:text-6xl">A measured approach to fixed income</h1>
-          <p className="mt-6 max-w-xl text-lg leading-8 text-quiet">Brokered certificates of deposit can serve a role in certain portfolios. We focus on clarity, suitability, and how a holding sits with the rest of a client’s financial picture.</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a href="#contact" className="inline-flex min-h-11 items-center bg-navy px-5 text-sm text-card">Begin a conversation</a>
-            <a href="#rates" className="inline-flex min-h-11 items-center border border-line px-5 text-sm text-navy">View current rates</a>
+      <section className="relative isolate overflow-hidden">
+        <img src="/money-guide/family.jpg" alt="" className="absolute inset-0 size-full object-cover object-[center_40%]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-navy/85 via-navy/65 to-navy/35" aria-hidden="true" />
+        <div className="relative mx-auto grid max-w-6xl gap-12 px-5 py-16 text-card sm:py-24 lg:grid-cols-[1.3fr_0.7fr] lg:items-end">
+          <div>
+            <Kicker>{company}</Kicker>
+            <h1 className="mt-4 max-w-xl font-serif text-4xl leading-tight font-medium text-card sm:text-6xl">A measured approach to fixed income</h1>
+            <p className="mt-6 max-w-xl text-lg leading-8 text-stone">Brokered certificates of deposit can serve a role in certain portfolios. We focus on clarity, suitability, and how a holding sits with the rest of a client’s financial picture.</p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <a href="#contact" className="inline-flex min-h-11 items-center bg-card px-5 text-sm text-navy">Begin a conversation</a>
+              <a href="#rates" className="inline-flex min-h-11 items-center border border-stone px-5 text-sm text-card">View current rates</a>
+            </div>
           </div>
+          <aside className="border-t border-brass pt-6">
+            <p className="text-sm leading-6 text-stone">A certificate is not a plan. It is a dated promise from a bank, held through a brokerage, with a known rate and a known end. Whether it belongs depends on what else is already there, and on what the money is for.</p>
+          </aside>
         </div>
-        <aside className="border-t border-brass pt-6">
-          <p className="text-sm leading-6 text-quiet">A certificate is not a plan. It is a dated promise from a bank, held through a brokerage, with a known rate and a known end. Whether it belongs depends on what else is already there, and on what the money is for.</p>
-        </aside>
       </section>
 
       <section id="approach" className="scroll-mt-24 border-t border-line">
